@@ -65,22 +65,7 @@ function ResultsTable({
                   <td style={{ ...styles.td, color: '#9a9890', textAlign: 'center' }}>{i + 1}</td>
                   <td style={{ ...styles.td, color: '#9a9890', textAlign: 'center' }}>{lex.line}</td>
                   <td style={{ ...styles.td, color: '#9a9890', textAlign: 'center' }}>{lex.col}</td>
-                  <td style={{ ...styles.td, ...styles.lexemeCell }} title={lex.message || ''}>
-                    {lex.value}
-                    {lex.message && (
-                      <div
-                        style={{
-                          fontSize: '0.74rem',
-                          color: '#ff8a7a',
-                          marginTop: '2px',
-                          fontWeight: 'normal',
-                          fontStyle: 'italic',
-                        }}
-                      >
-                        {lex.message}
-                      </div>
-                    )}
-                  </td>
+                  <td style={{ ...styles.td, ...styles.lexemeCell }}>{lex.value}</td>
                   <td style={{ ...styles.td, color: getTokenColor(lex.token) }}>{lex.token}</td>
                   <td style={{ ...styles.td, ...styles.categoryCell }}>
                     <span

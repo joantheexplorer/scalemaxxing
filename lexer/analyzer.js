@@ -1,7 +1,6 @@
 import {
   Tokens,
   KEYWORDS,
-  DATA_TYPES,
   NOISE_WORDS,
   createLexeme,
 } from './tokens.js';
@@ -60,9 +59,7 @@ export class LexicalAnalyzer {
         this.currentLine++;
         this.currentCol = 1;
       } else if (this.nextChar === '\r') {
-        if (this.index < this.length && this.input.charAt(this.index) === '\n') {
-          // hahayaan ang \n ang mag-increment
-        } else {
+        if (this.index >= this.length || this.input.charAt(this.index) !== '\n') {
           this.currentLine++;
           this.currentCol = 1;
         }
@@ -85,10 +82,7 @@ export class LexicalAnalyzer {
   // tingnan ang susunod na char nang hindi ina-advance ang index
   peekChar(offset = 0) {
     const target = this.index + offset;
-    if (target < this.length) {
-      return this.input.charAt(target);
-    }
-    return '';
+    return target < this.length ? this.input.charAt(target) : '';
   }
 
   // ikategorya ang character sa Sebesta character class
@@ -136,6 +130,18 @@ export class LexicalAnalyzer {
     this.lexeme += this.nextChar;
   }
 
+  // helper pang-consume ng malformed numeric tail characters
+  consumeInvalidNumericTail() {
+    while (
+      this.nextChar === '.' ||
+      this.charClass === CharClasses.DIGIT ||
+      this.charClass === CharClasses.LETTER
+    ) {
+      this.addChar();
+      this.getChar();
+    }
+  }
+
   // sub-automaton para laktawan ang single-line at multi-line comments
   skipComment() {
     const startLine = this.charLine;
@@ -157,15 +163,7 @@ export class LexicalAnalyzer {
           this.getChar();
         }
         if (!isClosed) {
-          this.pendingTokens.push(
-            createLexeme(
-              Tokens.ERROR,
-              '#*',
-              startLine,
-              startCol,
-              `Unterminated multi-line comment starting at line ${startLine}, col ${startCol}`
-            )
-          );
+          this.pendingTokens.push(createLexeme(Tokens.ERROR, '#*', startLine, startCol));
         }
       } else {
         // Single-line comment: # hanggang newline
@@ -188,15 +186,7 @@ export class LexicalAnalyzer {
         this.getChar();
       }
       if (!isClosed) {
-        this.pendingTokens.push(
-          createLexeme(
-            Tokens.ERROR,
-            '[#',
-            startLine,
-            startCol,
-            `Unterminated multi-line comment starting at line ${startLine}, col ${startCol}`
-          )
-        );
+        this.pendingTokens.push(createLexeme(Tokens.ERROR, '[#', startLine, startCol));
       }
     }
   }
@@ -204,11 +194,13 @@ export class LexicalAnalyzer {
   handleLineIndentation() {
     while (this.atLineStart && this.charClass !== CharClasses.EOF) {
       let indentCount = 0;
+      let rawIndent = '';
 
       // bilangin ang leading spaces at tabs
       while (this.charClass !== CharClasses.EOF && (this.nextChar === ' ' || this.nextChar === '\t')) {
+        rawIndent += this.nextChar;
         if (this.nextChar === ' ') indentCount++;
-        else if (this.nextChar === '\t') indentCount += 4;
+        else indentCount += 4;
         this.getChar();
       }
 
@@ -251,15 +243,7 @@ export class LexicalAnalyzer {
         this.pendingTokens.push(createLexeme(Tokens.INDENT, 'INDENT', this.charLine, 1));
       } else if (indentCount < topIndent) {
         if (!this.indentStack.includes(indentCount)) {
-          this.pendingTokens.push(
-            createLexeme(
-              Tokens.ERROR,
-              'INDENT_ERROR',
-              this.charLine,
-              1,
-              `IndentationError: unindent does not match any outer indentation level (line ${this.charLine}, col 1)`
-            )
-          );
+          this.pendingTokens.push(createLexeme(Tokens.ERROR, rawIndent, this.charLine, 1));
         } else {
           while (this.indentStack.length > 1 && this.indentStack[this.indentStack.length - 1] > indentCount) {
             this.indentStack.pop();
@@ -279,6 +263,9 @@ export class LexicalAnalyzer {
       if (this.nextChar === ' ' || this.nextChar === '\t') {
         this.getChar();
       } else if (this.nextChar === '\n' || this.nextChar === '\r') {
+        if (this.nextChar === '\r' && this.peekChar() === '\n') {
+          this.getChar();
+        }
         this.atLineStart = true;
         this.getChar();
         this.handleLineIndentation();
@@ -296,7 +283,7 @@ export class LexicalAnalyzer {
     }
   }
 
-  // sub-automaton para sa identifiers, keywords, datatypes, at noise words
+  // sub-automaton para sa identifiers, keywords, at noise words
   identifierAutomaton() {
     this.addChar();
     this.getChar();
@@ -316,78 +303,68 @@ export class LexicalAnalyzer {
       value = NOISE_WORDS[word];
     } else if (KEYWORDS[word]) {
       tokenType = Tokens.KEYWORD;
-    } else if (DATA_TYPES[word]) {
-      tokenType = Tokens.DATA_TYPE;
     }
 
     return createLexeme(tokenType, value, this.tokenStartLine, this.tokenStartCol);
   }
 
-  // sub-automaton para sa numeric literals (integers, floats, at scientific notation)
-  numberAutomaton() {
-    this.addChar();
-    this.getChar();
+  // unified sub-automaton para sa numeric literals (integers, floats, leading-dot floats, at scientific notation)
+  numberAutomaton(startsWithDot = false) {
+    let isFloat = startsWithDot;
+    let hasLeadingZero = false;
 
-    while (this.charClass === CharClasses.DIGIT) {
+    if (startsWithDot) {
+      // Leading-dot float (e.g. .5, .25, .5e-3)
+      this.addChar(); // consume '.'
+      this.getChar();
+      while (this.charClass === CharClasses.DIGIT) {
+        this.addChar();
+        this.getChar();
+      }
+      if (this.nextChar === '.') {
+        this.consumeInvalidNumericTail();
+        return createLexeme(Tokens.ERROR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+      }
+    } else {
+      // Integer prefix
       this.addChar();
       this.getChar();
-    }
-
-    const intPrefix = this.lexeme;
-    const hasLeadingZero = intPrefix.length > 1 && intPrefix.startsWith('0');
-
-    let isFloat = false;
-
-    // Fractional part check
-    if (this.nextChar === '.') {
-      const charAfterDot = this.peekChar();
-      if (charAfterDot >= '0' && charAfterDot <= '9') {
-        isFloat = true;
-        this.addChar(); // consume '.'
+      while (this.charClass === CharClasses.DIGIT) {
+        this.addChar();
         this.getChar();
-        while (this.charClass === CharClasses.DIGIT) {
-          this.addChar();
-          this.getChar();
-        }
+      }
 
-        // Check para sa multiple decimal points (e.g. 10.5.2)
-        if (this.nextChar === '.') {
-          while (
-            this.nextChar === '.' ||
-            this.charClass === CharClasses.DIGIT ||
-            this.charClass === CharClasses.LETTER ||
-            this.nextChar === '_'
-          ) {
+      hasLeadingZero = this.lexeme.length > 1 && this.lexeme.startsWith('0');
+
+      // Fractional part check
+      if (this.nextChar === '.') {
+        const charAfterDot = this.peekChar();
+        if (charAfterDot >= '0' && charAfterDot <= '9') {
+          isFloat = true;
+          this.addChar(); // consume '.'
+          this.getChar();
+          while (this.charClass === CharClasses.DIGIT) {
             this.addChar();
             this.getChar();
           }
-          return createLexeme(
-            Tokens.ERROR,
-            this.lexeme,
-            this.tokenStartLine,
-            this.tokenStartCol,
-            `Malformed float literal: multiple decimal points in '${this.lexeme}' at line ${this.tokenStartLine}, col ${this.tokenStartCol}`
-          );
+
+          // Multiple decimal points (e.g. 10.5.2)
+          if (this.nextChar === '.') {
+            this.consumeInvalidNumericTail();
+            return createLexeme(Tokens.ERROR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+          }
+        } else {
+          // Trailing dot na walang digit (e.g. 10., 10.weight, 10..5)
+          while (this.nextChar === '.') {
+            this.addChar();
+            this.getChar();
+          }
+          return createLexeme(Tokens.ERROR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
         }
-      } else {
-        // Dot na hindi sinundan ng digit (e.g. 10., 10.weight, 10..5):
-        this.addChar(); // consume '.'
-        this.getChar();
-        while (this.nextChar === '.') {
-          this.addChar();
-          this.getChar();
-        }
-        return createLexeme(
-          Tokens.ERROR,
-          this.lexeme,
-          this.tokenStartLine,
-          this.tokenStartCol,
-          `Malformed float literal: expected digits after decimal point in '${this.lexeme}' at line ${this.tokenStartLine}, col ${this.tokenStartCol}`
-        );
       }
     }
 
-    // Scientific notation: e o E na may optional + o - (e.g. 1e-5, 2.5e3, 10E+2)
+    // Scientific notation: e o E na may optional + o - (e.g. 1e-5, 2.5e3, .5e-3)
     if (this.nextChar === 'e' || this.nextChar === 'E') {
       this.addChar(); // consume 'e' o 'E'
       this.getChar();
@@ -405,75 +382,29 @@ export class LexicalAnalyzer {
       }
 
       if (expDigits === 0) {
-        return createLexeme(
-          Tokens.ERROR,
-          this.lexeme,
-          this.tokenStartLine,
-          this.tokenStartCol,
-          `Malformed scientific exponent: missing digits after exponent in '${this.lexeme}' at line ${this.tokenStartLine}, col ${this.tokenStartCol}`
-        );
+        return createLexeme(Tokens.ERROR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
 
       isFloat = true;
 
-      // Disallow fractional exponents (e.g. 1e2.5)
+      // Disallow fractional exponents (e.g. 1e2.5, .5e2.5)
       if (this.nextChar === '.') {
-        while (
-          this.nextChar === '.' ||
-          this.charClass === CharClasses.DIGIT ||
-          this.charClass === CharClasses.LETTER ||
-          this.nextChar === '_'
-        ) {
-          this.addChar();
-          this.getChar();
-        }
-        return createLexeme(
-          Tokens.ERROR,
-          this.lexeme,
-          this.tokenStartLine,
-          this.tokenStartCol,
-          `Malformed scientific exponent: exponents cannot contain decimal points in '${this.lexeme}' at line ${this.tokenStartLine}, col ${this.tokenStartCol}`
-        );
+        this.consumeInvalidNumericTail();
+        return createLexeme(Tokens.ERROR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
     }
 
-    // Disallow identifiers starting with digits (e.g. 123var, 10x, 10_var)
-    if (this.charClass === CharClasses.LETTER || this.nextChar === '_') {
-      while (
-        this.charClass === CharClasses.LETTER ||
-        this.charClass === CharClasses.DIGIT ||
-        this.nextChar === '_'
-      ) {
+    // Disallow identifiers starting with digits / trailing letters attached (e.g. 123var, 10x, .5x)
+    if (this.charClass === CharClasses.LETTER) {
+      while (this.charClass === CharClasses.LETTER || this.charClass === CharClasses.DIGIT) {
         this.addChar();
         this.getChar();
       }
-      return createLexeme(
-        Tokens.ERROR,
-        this.lexeme,
-        this.tokenStartLine,
-        this.tokenStartCol,
-        `Invalid identifier starting with digit: '${this.lexeme}' at line ${this.tokenStartLine}, col ${this.tokenStartCol}`
-      );
+      return createLexeme(Tokens.ERROR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
     }
 
     if (hasLeadingZero) {
-      if (isFloat) {
-        return createLexeme(
-          Tokens.ERROR,
-          this.lexeme,
-          this.tokenStartLine,
-          this.tokenStartCol,
-          `SyntaxError: leading zeros in decimal literals are not permitted in '${this.lexeme}' at line ${this.tokenStartLine}, col ${this.tokenStartCol}`
-        );
-      } else {
-        return createLexeme(
-          Tokens.ERROR,
-          this.lexeme,
-          this.tokenStartLine,
-          this.tokenStartCol,
-          `SyntaxError: leading zeros in decimal integer literals are not permitted: '${this.lexeme}' at line ${this.tokenStartLine}, col ${this.tokenStartCol}`
-        );
-      }
+      return createLexeme(Tokens.ERROR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
     }
 
     return createLexeme(
@@ -484,124 +415,23 @@ export class LexicalAnalyzer {
     );
   }
 
-  // sub-automaton para sa leading-dot float literals (e.g. .5, .25, .5e-3)
-  leadingDotFloatAutomaton() {
-    this.addChar(); // consume '.'
-    this.getChar();
-
-    while (this.charClass === CharClasses.DIGIT) {
-      this.addChar();
-      this.getChar();
-    }
-
-    // Check para sa multiple decimal points (e.g. .5.2)
-    if (this.nextChar === '.') {
-      while (
-        this.nextChar === '.' ||
-        this.charClass === CharClasses.DIGIT ||
-        this.charClass === CharClasses.LETTER ||
-        this.nextChar === '_'
-      ) {
-        this.addChar();
-        this.getChar();
-      }
-      return createLexeme(
-        Tokens.ERROR,
-        this.lexeme,
-        this.tokenStartLine,
-        this.tokenStartCol,
-        `Malformed float literal: multiple decimal points in '${this.lexeme}' at line ${this.tokenStartLine}, col ${this.tokenStartCol}`
-      );
-    }
-
-    // Scientific notation: e o E na may optional + o - (e.g. .5e-3)
-    if (this.nextChar === 'e' || this.nextChar === 'E') {
-      this.addChar(); // consume 'e' o 'E'
-      this.getChar();
-
-      if (this.nextChar === '+' || this.nextChar === '-') {
-        this.addChar(); // consume sign
-        this.getChar();
-      }
-
-      let expDigits = 0;
-      while (this.charClass === CharClasses.DIGIT) {
-        this.addChar();
-        this.getChar();
-        expDigits++;
-      }
-
-      if (expDigits === 0) {
-        return createLexeme(
-          Tokens.ERROR,
-          this.lexeme,
-          this.tokenStartLine,
-          this.tokenStartCol,
-          `Malformed scientific exponent: missing digits after exponent in '${this.lexeme}' at line ${this.tokenStartLine}, col ${this.tokenStartCol}`
-        );
-      }
-
-      // Disallow fractional exponents (e.g. .5e2.5)
-      if (this.nextChar === '.') {
-        while (
-          this.nextChar === '.' ||
-          this.charClass === CharClasses.DIGIT ||
-          this.charClass === CharClasses.LETTER ||
-          this.nextChar === '_'
-        ) {
-          this.addChar();
-          this.getChar();
-        }
-        return createLexeme(
-          Tokens.ERROR,
-          this.lexeme,
-          this.tokenStartLine,
-          this.tokenStartCol,
-          `Malformed scientific exponent: exponents cannot contain decimal points in '${this.lexeme}' at line ${this.tokenStartLine}, col ${this.tokenStartCol}`
-        );
-      }
-    }
-
-    // Disallow identifiers with letters directly attached (e.g. .5x)
-    if (this.charClass === CharClasses.LETTER || this.nextChar === '_') {
-      while (
-        this.charClass === CharClasses.LETTER ||
-        this.charClass === CharClasses.DIGIT ||
-        this.nextChar === '_'
-      ) {
-        this.addChar();
-        this.getChar();
-      }
-      return createLexeme(
-        Tokens.ERROR,
-        this.lexeme,
-        this.tokenStartLine,
-        this.tokenStartCol,
-        `Invalid identifier starting with digit: '${this.lexeme}' at line ${this.tokenStartLine}, col ${this.tokenStartCol}`
-      );
-    }
-
-    return createLexeme(Tokens.FLOAT_LIT, this.lexeme, this.tokenStartLine, this.tokenStartCol);
-  }
-
+  // sub-automaton para sa string ("...", """...""") at char ('a') literals
   stringAutomaton() {
     const quoteChar = this.nextChar;
-
-    // Check para sa triple quotes: """ o '''
-    const isTriple =
-      this.peekChar(0) === quoteChar && this.peekChar(1) === quoteChar;
+    const isChar = quoteChar === "'";
+    const isTriple = !isChar && this.peekChar(0) === '"' && this.peekChar(1) === '"';
 
     let isClosed = false;
+    let charCount = 0;
 
     if (isTriple) {
-      // Consume 3 opening quotes
+      // Consume 3 opening double quotes
       this.addChar(); this.getChar();
       this.addChar(); this.getChar();
       this.addChar(); this.getChar();
 
       while (this.charClass !== CharClasses.EOF) {
         if (this.nextChar === '\\') {
-          // Escape sequence sa loob ng triple quotes
           this.addChar();
           this.getChar();
           if (this.charClass !== CharClasses.EOF) {
@@ -609,24 +439,22 @@ export class LexicalAnalyzer {
             this.getChar();
           }
         } else if (
-          this.nextChar === quoteChar &&
-          this.peekChar(0) === quoteChar &&
-          this.peekChar(1) === quoteChar
+          this.nextChar === '"' &&
+          this.peekChar(0) === '"' &&
+          this.peekChar(1) === '"'
         ) {
-          // Natagpuan ang 3 closing quotes
           this.addChar(); this.getChar();
           this.addChar(); this.getChar();
           this.addChar(); this.getChar();
           isClosed = true;
           break;
         } else {
-          // Maaaring tumawid sa newlines ang triple quotes
           this.addChar();
           this.getChar();
         }
       }
     } else {
-      // Standard single-line string ("...") o char literal ('...')
+      // Standard single-line string ("...") o char literal ('a')
       this.addChar();
       this.getChar();
 
@@ -637,6 +465,7 @@ export class LexicalAnalyzer {
           if (this.charClass !== CharClasses.EOF) {
             this.addChar();
             this.getChar();
+            charCount++;
           }
         } else if (this.nextChar === quoteChar) {
           this.addChar();
@@ -644,21 +473,21 @@ export class LexicalAnalyzer {
           isClosed = true;
           break;
         } else if (this.nextChar === '\n' || this.nextChar === '\r') {
-          // Error kapag may raw unescaped newline sa loob ng single-line literal
           break;
         } else {
           this.addChar();
           this.getChar();
+          charCount++;
         }
       }
     }
 
-    if (!isClosed) {
-      return createLexeme(Tokens.ERROR, this.lexeme, this.tokenStartLine, this.tokenStartCol, `Unterminated string literal starting at line ${this.tokenStartLine}, col ${this.tokenStartCol}`);
+    if (!isClosed || (isChar && charCount !== 1)) {
+      return createLexeme(Tokens.ERROR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
     }
 
     return createLexeme(
-      Tokens.STRING_LIT,
+      isChar ? Tokens.CHAR_LIT : Tokens.STRING_LIT,
       this.lexeme,
       this.tokenStartLine,
       this.tokenStartCol
@@ -668,21 +497,20 @@ export class LexicalAnalyzer {
   // sub-automaton para sa operators at delimiters gamit ang deterministic lookahead
   lookup(ch) {
     switch (ch) {
-      // arithmetic at compound operators
       case '+': {
         this.addChar();
         this.getChar();
         if (this.nextChar === '+') {
           this.addChar();
           this.getChar();
-          return createLexeme(Tokens.OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+          return createLexeme(Tokens.INCREMENT_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
         }
         if (this.nextChar === '=') {
           this.addChar();
           this.getChar();
-          return createLexeme(Tokens.ASSIGN_OP, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+          return createLexeme(Tokens.ADD_ASSIGN_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
         }
-        return createLexeme(Tokens.OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+        return createLexeme(Tokens.PLUS_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
 
       case '-': {
@@ -691,14 +519,14 @@ export class LexicalAnalyzer {
         if (this.nextChar === '-') {
           this.addChar();
           this.getChar();
-          return createLexeme(Tokens.OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+          return createLexeme(Tokens.DECREMENT_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
         }
         if (this.nextChar === '=') {
           this.addChar();
           this.getChar();
-          return createLexeme(Tokens.ASSIGN_OP, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+          return createLexeme(Tokens.SUB_ASSIGN_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
         }
-        return createLexeme(Tokens.OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+        return createLexeme(Tokens.MINUS_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
 
       case '*': {
@@ -710,16 +538,16 @@ export class LexicalAnalyzer {
           if (this.nextChar === '=') {
             this.addChar();
             this.getChar();
-            return createLexeme(Tokens.ASSIGN_OP, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+            return createLexeme(Tokens.EXP_ASSIGN_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
           }
-          return createLexeme(Tokens.OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+          return createLexeme(Tokens.EXPONENTIATION_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
         }
         if (this.nextChar === '=') {
           this.addChar();
           this.getChar();
-          return createLexeme(Tokens.ASSIGN_OP, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+          return createLexeme(Tokens.MULT_ASSIGN_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
         }
-        return createLexeme(Tokens.OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+        return createLexeme(Tokens.MULTIPLICATION_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
 
       case '/': {
@@ -731,16 +559,16 @@ export class LexicalAnalyzer {
           if (this.nextChar === '=') {
             this.addChar();
             this.getChar();
-            return createLexeme(Tokens.ASSIGN_OP, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+            return createLexeme(Tokens.FLOOR_DIV_ASSIGN_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
           }
-          return createLexeme(Tokens.OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+          return createLexeme(Tokens.FLOOR_DIV_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
         }
         if (this.nextChar === '=') {
           this.addChar();
           this.getChar();
-          return createLexeme(Tokens.ASSIGN_OP, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+          return createLexeme(Tokens.DIV_ASSIGN_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
         }
-        return createLexeme(Tokens.OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+        return createLexeme(Tokens.DIVISION_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
 
       case '%': {
@@ -749,9 +577,9 @@ export class LexicalAnalyzer {
         if (this.nextChar === '=') {
           this.addChar();
           this.getChar();
-          return createLexeme(Tokens.ASSIGN_OP, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+          return createLexeme(Tokens.MOD_ASSIGN_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
         }
-        return createLexeme(Tokens.OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+        return createLexeme(Tokens.MODULO_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
 
       case '=': {
@@ -760,14 +588,14 @@ export class LexicalAnalyzer {
         if (this.nextChar === '=') {
           this.addChar();
           this.getChar();
-          return createLexeme(Tokens.RELATIONAL_OP, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+          return createLexeme(Tokens.EQUAL_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
         }
         if (this.nextChar === '>') {
           this.addChar();
           this.getChar();
-          return createLexeme(Tokens.LINK_OP, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+          return createLexeme(Tokens.FLOW_LINK_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
         }
-        return createLexeme(Tokens.ASSIGN_OP, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+        return createLexeme(Tokens.ASSIGNMENT_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
 
       case '<': {
@@ -779,11 +607,11 @@ export class LexicalAnalyzer {
           if (this.nextChar === '>') {
             this.addChar();
             this.getChar();
-            return createLexeme(Tokens.LINK_OP, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+            return createLexeme(Tokens.BIDIRECTIONAL_LINK_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
           }
-          return createLexeme(Tokens.RELATIONAL_OP, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+          return createLexeme(Tokens.LESS_THAN_OR_EQUAL_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
         }
-        return createLexeme(Tokens.RELATIONAL_OP, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+        return createLexeme(Tokens.LESS_THAN_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
 
       case '>': {
@@ -792,15 +620,15 @@ export class LexicalAnalyzer {
         if (this.nextChar === '=') {
           this.addChar();
           this.getChar();
-          return createLexeme(Tokens.RELATIONAL_OP, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+          return createLexeme(Tokens.GREATER_THAN_OR_EQUAL_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
         }
-        return createLexeme(Tokens.RELATIONAL_OP, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+        return createLexeme(Tokens.GREATER_THAN_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
 
       case '^': {
         this.addChar();
         this.getChar();
-        return createLexeme(Tokens.OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+        return createLexeme(Tokens.POWER_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
 
       case '!': {
@@ -809,42 +637,29 @@ export class LexicalAnalyzer {
         if (this.nextChar === '=') {
           this.addChar();
           this.getChar();
-          return createLexeme(Tokens.RELATIONAL_OP, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+          return createLexeme(Tokens.NOT_EQUAL_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
         }
-        return createLexeme(Tokens.OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
+        return createLexeme(Tokens.NOT_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
 
       // Dedicated block para sa period / leading-dot float
       case '.': {
         const charAfterDot = this.peekChar();
         if (charAfterDot >= '0' && charAfterDot <= '9') {
-          return this.leadingDotFloatAutomaton();
+          return this.numberAutomaton(true);
         }
         this.addChar();
         this.getChar();
         return createLexeme(Tokens.DELIMITER, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
 
-      // Dedicated bracket comment block
-      case '[': {
-        if (this.peekChar() === '#') {
-          this.skipComment();
-          if (this.pendingTokens.length > 0) {
-            return this.pendingTokens.shift();
-          }
-          return this.lex();
-        }
-        this.addChar();
-        this.getChar();
-        return createLexeme(Tokens.DELIMITER, this.lexeme, this.tokenStartLine, this.tokenStartCol);
-      }
-
-      // Standard punctuation delimiters
+      // Standard single-character delimiters (bracket comments [# ... #] ay nahawakan na sa getNonBlank/handleLineIndentation)
+      case '[':
+      case ']':
       case '(':
       case ')':
       case '{':
       case '}':
-      case ']':
       case ',':
       case ':':
       case ';':
@@ -857,20 +672,13 @@ export class LexicalAnalyzer {
       default: {
         this.addChar();
         this.getChar();
-        return createLexeme(
-          Tokens.ERROR,
-          this.lexeme,
-          this.tokenStartLine,
-          this.tokenStartCol,
-          `Unrecognized symbol: '${this.lexeme}' at line ${this.tokenStartLine}, col ${this.tokenStartCol}`
-        );
+        return createLexeme(Tokens.ERROR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
     }
   }
 
   // main lex() routine mula sa Robert Sebesta Chapter 4
   lex() {
-    // kung may nakapilang INDENT o DEDENT tokens, ilabas muna ang mga ito
     if (this.pendingTokens.length > 0) {
       return this.pendingTokens.shift();
     }
@@ -912,11 +720,6 @@ export class LexicalAnalyzer {
       case CharClasses.QUOTE:
         return this.stringAutomaton();
 
-      case CharClasses.OPERATOR:
-      case CharClasses.DELIMITER:
-        return this.lookup(this.nextChar);
-
-      case CharClasses.UNKNOWN:
       default:
         return this.lookup(this.nextChar);
     }

@@ -10,16 +10,17 @@ import TokenBreakdown from './tokenBreakdown';
 import ResultsTable from './resultsTable';
 import PlaintextOutput from './plaintextOutput';
 
-import { MdDarkMode, MdOutlineLightMode } from "react-icons/md";
+import { MdDarkMode, MdOutlineLightMode } from 'react-icons/md';
 import logo from '../assets/logo.svg';
 
 // kulay ng bawat token sa table at badges
 function getTokenColor(token) {
+  if (token && token.endsWith('_OPERATOR')) {
+    return '#ffb072';
+  }
   switch (token) {
     case Tokens.KEYWORD:
       return '#c39bff';
-    case Tokens.DATA_TYPE:
-      return '#ff9ed0';
     case Tokens.IDENTIFIER:
       return '#6fd9a0';
     case Tokens.INTEGER_LIT:
@@ -27,11 +28,6 @@ function getTokenColor(token) {
     case Tokens.STRING_LIT:
     case Tokens.CHAR_LIT:
       return '#8ebcff';
-    case Tokens.OPERATOR:
-    case Tokens.ASSIGN_OP:
-    case Tokens.RELATIONAL_OP:
-    case Tokens.LINK_OP:
-      return '#ffb072';
     case Tokens.DELIMITER:
       return '#aab2c0';
     case Tokens.INDENT:
@@ -46,9 +42,11 @@ function getTokenColor(token) {
 
 // category para sa table badge at filtering
 function getTokenCategory(token) {
+  if (token && token.endsWith('_OPERATOR')) {
+    return 'operator';
+  }
   switch (token) {
     case Tokens.KEYWORD:
-    case Tokens.DATA_TYPE:
       return 'keyword';
     case Tokens.IDENTIFIER:
       return 'identifier';
@@ -57,11 +55,6 @@ function getTokenCategory(token) {
     case Tokens.STRING_LIT:
     case Tokens.CHAR_LIT:
       return 'literal';
-    case Tokens.OPERATOR:
-    case Tokens.ASSIGN_OP:
-    case Tokens.RELATIONAL_OP:
-    case Tokens.LINK_OP:
-      return 'operator';
     case Tokens.DELIMITER:
       return 'delimiter';
     case Tokens.INDENT:
@@ -74,7 +67,7 @@ function getTokenCategory(token) {
   }
 }
 
-export default function LexerInterface({onAbout, setLightMode, setDarkMode}) {
+export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
   const [sourceCode, setSourceCode] = useState('');
   const [lexemes, setLexemes] = useState([]);
   const [isAnalyzed, setIsAnalyzed] = useState(false);
@@ -215,30 +208,30 @@ export default function LexerInterface({onAbout, setLightMode, setDarkMode}) {
   }, [sourceCode]);
 
   return (
-    <div style={styles.page} className='lexer-page'>
+    <div style={styles.page} className="lexer-page">
       {/* Header */}
-      <div className='container-flex header-group'>
-        <header style={styles.header} className='header-flex'>
-          <div><img className='logo' src={logo} alt="Logo"/></div>
+      <div className="container-flex header-group">
+        <header style={styles.header} className="header-flex">
+          <div><img className="logo" src={logo} alt="Logo" /></div>
           <div>
-            <h1 style={styles.title} className='title'>ScaleMAXXING</h1>
+            <h1 style={styles.title} className="title">ScaleMAXXING</h1>
             <p style={styles.subtitle}>A unit-aware language by PPL - Group 4</p>
           </div>
         </header>
 
-        <div className='right-settings'>
+        <div className="right-settings">
           <button onClick={onAbout}>About Us</button>
-          <div className='header-group container-button'>
-            <button className='light' onClick={setLightMode}><MdOutlineLightMode/></button>
-            <button className='dark' onClick={setDarkMode}><MdDarkMode /></button>
+          <div className="header-group container-button">
+            <button className="light" onClick={setLightMode}><MdOutlineLightMode /></button>
+            <button className="dark" onClick={setDarkMode}><MdDarkMode /></button>
           </div>
         </div>
       </div>
-      
-      <div className="container-flex main-container"> 
+
+      <div className="container-flex main-container">
         {/* Code Editor na may Sticky Synchronized Line Gutter */}
-        <CodeEditor 
-          gutterRef={gutterRef} 
+        <CodeEditor
+          gutterRef={gutterRef}
           lineCount={lineCount}
           textareaRef={textareaRef}
           sourceCode={sourceCode}
@@ -251,7 +244,7 @@ export default function LexerInterface({onAbout, setLightMode, setDarkMode}) {
           isAnalyzed={isAnalyzed}
           stats={stats}
         />
-        
+
         <div>
           {/* Token Statistics Badges at Real-Time Filter Pills */}
           <TokenBreakdown

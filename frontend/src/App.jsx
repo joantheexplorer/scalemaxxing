@@ -1,32 +1,31 @@
-import LexerInterface from './components/LexerInterface'
-import About from './components/About'
+import LexerInterface from './components/LexerInterface';
+import About from './components/About';
 import { useState, useEffect } from 'react';
-import './App.css'
-import contributors from './data/contributors';
+import './App.css';
 
 function App() {
   const [currentView, setCurrentView] = useState('LexerInterface');
-  const [theme, setTheme] = useState("dark");
+  const [theme, setTheme] = useState('dark');
 
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
+    document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
   function enableLightMode() {
-    setTheme("light");
+    setTheme('light');
   }
 
   function enableDarkMode() {
-    setTheme("dark");
+    setTheme('dark');
   }
 
-  return currentView === 'LexerInterface' 
+  return currentView === 'LexerInterface'
     ? <LexerInterface
         setLightMode={enableLightMode}
         setDarkMode={enableDarkMode}
         onAbout={() => setCurrentView('about')}
       />
-    : <About onBack={() => setCurrentView('LexerInterface')}/>;
+    : <About onBack={() => setCurrentView('LexerInterface')} />;
 }
 
-export default App
+export default App;
