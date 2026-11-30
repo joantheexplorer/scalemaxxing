@@ -13,7 +13,6 @@ import PlaintextOutput from './plaintextOutput';
 import { MdDarkMode, MdOutlineLightMode } from 'react-icons/md';
 import logo from '../assets/logo.svg';
 
-// kulay ng bawat token sa table at badges
 function getTokenColor(token) {
   if (token && token.endsWith('_OPERATOR')) {
     return '#ffb072';
@@ -40,7 +39,6 @@ function getTokenColor(token) {
   }
 }
 
-// category para sa table badge at filtering
 function getTokenCategory(token) {
   if (token && token.endsWith('_OPERATOR')) {
     return 'operator';
@@ -77,27 +75,23 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
   const textareaRef = useRef(null);
   const gutterRef = useRef(null);
 
-  // manual analyze trigger lamang kapag pinindot ang Analyze button o Ctrl+Enter
   const handleAnalyze = useCallback(() => {
     const result = analyze(sourceCode);
     setLexemes(result);
     setIsAnalyzed(true);
   }, [sourceCode]);
 
-  // pag-clear ng editor at pag-reset ng state
   const handleClear = useCallback(() => {
     setSourceCode('');
     setLexemes([]);
     setIsAnalyzed(false);
   }, []);
 
-  // pagbabago sa input: hindi awtomatikong mag-a-analyze
   const handleInputChange = useCallback((e) => {
     setSourceCode(e.target.value);
     setIsAnalyzed(false);
   }, []);
 
-  // file upload: papasok lang ang code sa textarea nang hindi agad nag-aanalyze
   const handleFileUpload = useCallback((e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -111,14 +105,12 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     e.target.value = '';
   }, []);
 
-  // synchronized vertical scrolling sa pagitan ng line gutter at textarea
   const handleScroll = useCallback((e) => {
     if (gutterRef.current) {
       gutterRef.current.scrollTop = e.target.scrollTop;
     }
   }, []);
 
-  // Ctrl+Enter / Cmd+Enter shortcut pang-analyze
   const handleKeyDown = useCallback(
     (e) => {
       if (e.key === 'Tab') {
@@ -143,7 +135,6 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     [handleAnalyze]
   );
 
-  // summary statistics ng tokens
   const stats = useMemo(() => {
     let keywords = 0;
     let identifiers = 0;
@@ -173,7 +164,6 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     };
   }, [lexemes]);
 
-  // filtered tokens base sa napiling category
   const filteredLexemes = useMemo(() => {
     if (selectedFilter === 'all') return lexemes;
     if (selectedFilter === 'error') return lexemes.filter((l) => l.token === Tokens.ERROR);
@@ -183,7 +173,6 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     });
   }, [lexemes, selectedFilter]);
 
-  // pag-copy ng plain text output
   const handleCopy = useCallback(async () => {
     const listToCopy = filteredLexemes.length > 0 ? filteredLexemes : lexemes;
     const plainText = listToCopy
@@ -201,7 +190,6 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     setTimeout(() => setCopyMessage(''), 2000);
   }, [filteredLexemes, lexemes]);
 
-  // bilang ng linya para sa gutter
   const lineCount = useMemo(() => {
     if (!sourceCode) return 1;
     return sourceCode.split('\n').length;
@@ -209,7 +197,6 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
 
   return (
     <div style={styles.page} className="lexer-page">
-      {/* Header */}
       <div className="container-flex header-group">
         <header style={styles.header} className="header-flex">
           <div><img className="logo" src={logo} alt="Logo" /></div>
@@ -229,7 +216,6 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
       </div>
 
       <div className="container-flex main-container">
-        {/* Code Editor na may Sticky Synchronized Line Gutter */}
         <CodeEditor
           gutterRef={gutterRef}
           lineCount={lineCount}
@@ -246,7 +232,6 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
         />
 
         <div>
-          {/* Token Statistics Badges at Real-Time Filter Pills */}
           <TokenBreakdown
             isAnalyzed={isAnalyzed}
             lexemes={lexemes}
@@ -255,7 +240,6 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
             selectedFilter={selectedFilter}
           />
 
-          {/* Results Table Area */}
           <ResultsTable
             isAnalyzed={isAnalyzed}
             sourceCode={sourceCode}
@@ -267,7 +251,6 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
             getTokenCategory={getTokenCategory}
           />
 
-          {/* Plain Text Output Drawer */}
           <PlaintextOutput
             isAnalyzed={isAnalyzed}
             lexemes={lexemes}

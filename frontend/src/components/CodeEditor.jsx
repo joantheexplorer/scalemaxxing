@@ -24,7 +24,6 @@ function CodeEditor ({gutterRef, lineCount, textareaRef, sourceCode, handleInput
         />
       </div>
 
-      {/* Toolbar Controls */}
       <div style={styles.toolbar}>
         <button onClick={handleAnalyze} style={{ ...styles.button, ...styles.buttonPrimary }}>
           Analyze
@@ -42,7 +41,6 @@ function CodeEditor ({gutterRef, lineCount, textareaRef, sourceCode, handleInput
           Clear
         </button>
 
-        {/* Status indicator */}
         <span style={styles.statusIndicator}>
           {!isAnalyzed && sourceCode.trim().length > 0 && (
             <span style={styles.pendingBadge}>Analysis pending — click Analyze</span>
