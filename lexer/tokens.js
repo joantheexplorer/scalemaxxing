@@ -2,7 +2,6 @@
 export const Tokens = Object.freeze({
   IDENTIFIER:    'IDENTIFIER',
   KEYWORD:       'KEYWORD',
-  DATA_TYPE:     'DATA_TYPE',
   INTEGER_LIT:   'INTEGER_LIT',
   FLOAT_LIT:     'FLOAT_LIT',
   STRING_LIT:    'STRING_LIT',
@@ -11,12 +10,6 @@ export const Tokens = Object.freeze({
   INDENT:        'INDENT',
   DEDENT:        'DEDENT',
   ERROR:         'ERROR',
-
-  // Generic operator tokens (backward compatibility)
-  OPERATOR:      'OPERATOR',
-  ASSIGN_OP:     'ASSIGN_OP',
-  RELATIONAL_OP: 'RELATIONAL_OP',
-  LINK_OP:       'LINK_OP',
 
   // Specific Arithmetic Operators
   PLUS_OPERATOR:                  'PLUS_OPERATOR',
@@ -50,14 +43,10 @@ export const Tokens = Object.freeze({
   LESS_THAN_OR_EQUAL_OPERATOR:    'LESS_THAN_OR_EQUAL_OPERATOR',
   GREATER_THAN_OR_EQUAL_OPERATOR: 'GREATER_THAN_OR_EQUAL_OPERATOR',
 
-  // Specific Language-Specific Link Operators
+  // Specific Language-Specific Link & Logical Operators
   BIDIRECTIONAL_LINK_OPERATOR:    'BIDIRECTIONAL_LINK_OPERATOR',
   FLOW_LINK_OPERATOR:             'FLOW_LINK_OPERATOR',
   NOT_OPERATOR:                   'NOT_OPERATOR',
-
-  // Lowercase convenience aliases
-  plus_operator:                  'PLUS_OPERATOR',
-  increment_operator:             'INCREMENT_OPERATOR',
 });
 
 // mga keywords ayon sa ScaleMAXXING Proposal spec
@@ -98,15 +87,6 @@ export const KEYWORDS = Object.freeze({
   not:    Tokens.KEYWORD,
 });
 
-// mga standard datatypes sa ScaleMAXXING Proposal
-export const DATA_TYPES = Object.freeze({
-  int:    Tokens.DATA_TYPE,
-  float:  Tokens.DATA_TYPE,
-  string: Tokens.DATA_TYPE,
-  bool:   Tokens.DATA_TYPE,
-  void:   Tokens.DATA_TYPE,
-});
-
 // convert verbose noise words pabalik sa shorthand keywords (Proposal Page 10)
 export const NOISE_WORDS = Object.freeze({
   dimension: 'dim',
@@ -115,11 +95,7 @@ export const NOISE_WORDS = Object.freeze({
   whenever:  'when',
 });
 
-// helper pang-create ng lexeme object na may line, column, at optional error message
-export function createLexeme(token, value, line = 1, col = 1, message = null) {
-  const result = { token, value, line, col };
-  if (message) {
-    result.message = message;
-  }
-  return result;
+// helper pang-create ng standard lexeme object na may line at column
+export function createLexeme(token, value, line = 1, col = 1) {
+  return { token, value, line, col };
 }
