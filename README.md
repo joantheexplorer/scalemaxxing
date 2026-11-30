@@ -1,38 +1,40 @@
-# ScaleMAXXING Lexical Analyzer
+# ScaleMAXXING
 
-ScaleMAXXING is a unit-aware programming language that ensures physical units like meters, seconds and kilograms are checked at compile time. It also employs bidirectional constraint links, so that corresponding variables update automatically, just like spreadsheet cells. This lexical analyzer takes in ScaleMAXXING source code and segments it into tokens (identifiers, keywords, operators, literals, and symbols), and it returns to print any sequence which does not comply with the rules of the language.
+ScaleMAXXING is a unit-aware programming language built by PPL Group 4 :) Physical units like meters, seconds, and kilograms are tracked by the language, and variables can be linked with one-way flows (`=>`) or two-way constraints (`<=>`) so dependent values stay in sync.
+
+Right now the repo has the Phase 1 Lexical Analyzer (Sebesta Chapter 4, Method 2 programmed DFA) and a Vite + React web interface for testing code and inspecting tokens.
 
 ## Folder Structure
 
-```
+```text
 scalemaxxing/
-├── lexer/          # Compiler logic (analyzer.js, tokens.js)
-├── frontend/       # Vite + React user interface
-├── tests/          # Unit tests for the lexer outputs
-├── .gitignore
+├── lexer/          # Lexer implementation (analyzer.js, tokens.js)
+├── frontend/       # Vite + React UI
+├── tests/          # Sample ScaleMAXXING (.xx) test files
+├── docs/           # Compiler output contract & team workflow guide
+├── .github/        # PR Code Owners
 └── README.md
 ```
 
-## Features
+## Docs
 
-- Recognizes the ScaleMAXXING keywords (`dim`, `unit`, `pure`, `weight`) and reserved words (`bind`, `flow`, `when`, `snap`, `halt`, `emit`), and treats them as fixed tokens that cannot be used as identifiers.
-- Tokenizes assignment operators (`=`, `+=`, `-=`, `*=`, `/=`, `%=`, `**=`, `//=`), arithmetic operators (`+`, `-`, `*`, `/`, `%`, `**`, `//`), unary operators (`++`, `--`), relational operators (`==`, `!=`, `<`, `>`, `<=`, `>=`), and logical keywords (`and`, `or`, `not`).
-- Recognizes the language-specific operators `<=>` (bidirectional link) and `=>` (one-way flow).
-- Validates identifiers, which must begin with a letter or underscore, may contain letters, digits, and underscores, and are case-sensitive.
-- Skips single-line (`//`) and multi-line (`/* */`) comments, and handles brackets, parentheses, commas, colons, periods, and semicolons as delimiters.
+- [Contributing Guide](docs/CONTRIBUTING.md) - local setup, `main`/`dev` branch rules, and PR workflow
+- [Compiler Output Contract](docs/COMPILER_CONTRACT.md) - JSON format for `analyze()`, `parse()`, and `analyzeSemantics()`
 
-## Test Files
+## What the Lexer Handles
 
-The `tests/` directory contains 6 `.txt` files designed for manual verification via the **Upload .txt** button in the UI.
+- Keywords (`dim`, `unit`, `pure`, `weight`, `bind`, `flow`, `when`, `snap`, `halt`, `emit`, plus Python-style control flow like `if`, `elif`, `else`, `for`, `while`, `print`, `input`, `and`, `or`, `not`)
+- Noise word reduction (`dimension` -> `dim`, `snapshot` -> `snap`, `binding` -> `bind`, `whenever` -> `when`)
+- Specific operator tokens for arithmetic (`+`, `-`, `*`, `/`, `%`, `**`, `//`, `^`), unary (`++`, `--`), assignments (`=`, `+=`, `-=`, `*=`, `/=`, `%=`, `**=`, `//=`), relational (`==`, `!=`, `<`, `>`, `<=`, `>=`), and reactive links (`<=>`, `=>`)
+- Integers, floats (including `.5` and scientific notation like `1.5e-6`), single-char literals (`'a'`), strings (`"..."`, `"""..."""`), and Python-style `INDENT` / `DEDENT`
+- Comments (`#`, `#* ... *#`, `[# ... #]`) skipped during scanning
 
 ## Running the Frontend
 
-Navigate to the `frontend/` directory and run the Vite dev server:
-
-```
+```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-Open `http://localhost:5173` in your browser to interact with the analyzer and upload the test files. Happy using! :3
+Open `http://localhost:5173`, paste ScaleMAXXING code or upload one of the `.xx` files in `tests/`, and click **Analyze** (or press `Ctrl+Enter`) :>
