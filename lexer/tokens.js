@@ -6,6 +6,7 @@ export const Tokens = Object.freeze({
   STRING_LIT:    'STRING_LIT',
   CHAR_LIT:      'CHAR_LIT',
   DELIMITER:     'DELIMITER',
+  NEWLINE:       'NEWLINE',
   INDENT:        'INDENT',
   DEDENT:        'DEDENT',
   ERROR:         'ERROR',

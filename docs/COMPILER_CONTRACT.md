@@ -39,12 +39,12 @@ Returned by `analyze(sourceCode)` in [`lexer/analyzer.js`](../lexer/analyzer.js)
 
 | Field | Type | Notes |
 | :--- | :--- | :--- |
-| `token` | `string` | Token name from `Tokens` in [`lexer/tokens.js`](../lexer/tokens.js) (e.g. `KEYWORD`, `IDENTIFIER`, `FLOAT_LIT`, `PLUS_OPERATOR`, `BIDIRECTIONAL_LINK_OPERATOR`, `FLOW_LINK_OPERATOR`, `DELIMITER`, `INDENT`, `DEDENT`, `ERROR`). |
+| `token` | `string` | Token name from `Tokens` in [`lexer/tokens.js`](../lexer/tokens.js) (e.g. `KEYWORD`, `IDENTIFIER`, `FLOAT_LIT`, `PLUS_OPERATOR`, `BIDIRECTIONAL_LINK_OPERATOR`, `FLOW_LINK_OPERATOR`, `DELIMITER`, `NEWLINE`, `INDENT`, `DEDENT`, `ERROR`). |
 | `value` | `string` | Raw lexeme text. Noise words are already normalized to their short forms (`dimension` -> `dim`, `snapshot` -> `snap`, `binding` -> `bind`, `whenever` -> `when`). |
 | `line` | `number` | 1-based line number. |
 | `col` | `number` | 1-based column number. |
 
-> Note (o_o!!!): Lexical `ERROR` tokens only have `{ token: "ERROR", value, line, col }`. No `message` field is attached at the lexer stage; descriptive error messages start in `syntax.errors` and `semantics.errors`.
+> Note (o_o!!!): Lexical `ERROR` tokens only have `{ token: "ERROR", value, line, col }`. No `message` field is attached at the lexer stage; descriptive error messages start in `syntax.errors` and `semantics.errors`. When `parse(lexemes)` encounters a lexical `ERROR` token, it records a descriptive entry in `syntax.errors` and continues parsing (panic-mode recovery) so all lexical and syntax errors can be reported in one pass.
 
 ## 2. Syntax Output (`syntax`)
 
@@ -72,12 +72,27 @@ Common ScaleMAXXING AST node types:
 | `UnitDeclaration` | `unit Velocity = m / s` | `name`, `expression`, `line`, `col` |
 | `DimDeclaration` | `dim distance = 100.0 [m]` | `name`, `value`, `unit`, `line`, `col` |
 | `PureDeclaration` | `pure scaleFactor = 2.0` | `name`, `value`, `line`, `col` |
+| `WeightDeclaration` | `weight w = 0.8` | `name`, `value`, `line`, `col` |
+| `WeightAssignment` | `length.weight = 0.6` | `target`, `value`, `line`, `col` |
+| `AssignmentStatement` | `v += 5` | `target`, `operator`, `expression`, `line`, `col` |
 | `FlowStatement` | `flow velocity => distance / duration` | `target`, `operator`, `expression`, `line`, `col` |
 | `BindStatement` | `bind scaledDist <=> distance * scaleFactor` | `target`, `operator`, `expression`, `line`, `col` |
-| `WhenStatement` | `when (speed > 100): ...` | `condition`, `body`, `line`, `col` |
+| `IfStatement` | `if a > 1: ... elif ... else: ...` | `condition`, `consequent`, `elifBranches`, `alternate`, `line`, `col` |
+| `WhenStatement` | `when (speed > 100): ...` or `when (a > 1) [...]` | `condition`, `body`, `line`, `col` |
+| `ForStatement` | `for i in range(3): ...` | `variable`, `iterable`, `body`, `alternate`, `line`, `col` |
+| `WhileStatement` | `while a > 1: a--` | `condition`, `body`, `alternate`, `line`, `col` |
+| `HaltStatement` | `halt { a = 5; b = 7 }` | `body`, `line`, `col` |
+| `PrintStatement` | `print("Hi")` | `argument`, `line`, `col` |
+| `ExpressionStatement` | `emit(area)`, `a--` | `expression`, `line`, `col` |
+| `InputExpression` | `float(input())` | `castType`, `line`, `col` |
+| `Quantity` | `100.0 [m]`, `float(input()) [m]` | `value`, `unit`, `line`, `col` |
 | `BinaryExpression` | `distance / duration` | `operator`, `left`, `right`, `line`, `col` |
+| `UnaryExpression` | `-x`, `not flag` | `operator`, `argument`, `prefix`, `line`, `col` |
+| `UpdateExpression` | `++x`, `a--` | `operator`, `argument`, `prefix`, `line`, `col` |
+| `CallExpression` | `emit(area)`, `snap(a)` | `callee`, `arguments`, `line`, `col` |
+| `MemberExpression` | `obj.prop` | `object`, `property`, `line`, `col` |
 | `Identifier` | `distance` | `name`, `line`, `col` |
-| `Literal` | `100.0`, `"text"`, `'a'` | `literalType`, `value`, `line`, `col` |
+| `Literal` | `100.0`, `"text"`, `'a'`, `True` | `literalType`, `value`, `line`, `col` |
 
 ## 3. Semantic Output (`semantics`)
 
@@ -141,7 +156,8 @@ bind scaledDist <=> distance * scaleFactor
     { "token": "ASSIGNMENT_OPERATOR", "value": "=", "line": 1, "col": 15 },
     { "token": "IDENTIFIER", "value": "m", "line": 1, "col": 17 },
     { "token": "DIVISION_OPERATOR", "value": "/", "line": 1, "col": 19 },
-    { "token": "IDENTIFIER", "value": "s", "line": 1, "col": 21 }
+    { "token": "IDENTIFIER", "value": "s", "line": 1, "col": 21 },
+    { "token": "NEWLINE", "value": "NEWLINE", "line": 1, "col": 22 }
   ],
   "syntax": {
     "valid": true,
