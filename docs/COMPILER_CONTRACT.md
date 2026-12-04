@@ -9,7 +9,7 @@ Keeping every stage as plain JSON objects makes it easy for the frontend team to
 ```text
 sourceCode (string)
    -> analyze(sourceCode)          // lexer/analyzer.js
-   -> parse(lexemes)               // parser/ (planned)
+   -> parse(lexemes)               // parser/parser.js
    -> analyzeSemantics(syntax.ast) // semantic/ (planned)
 ```
 
@@ -48,7 +48,7 @@ Returned by `analyze(sourceCode)` in [`lexer/analyzer.js`](../lexer/analyzer.js)
 
 ## 2. Syntax Output (`syntax`)
 
-Returned by the upcoming `parse(lexemes)` module (`parser/`).
+Returned by `parse(lexemes)` in [`parser/parser.js`](../parser/parser.js).
 
 ```ts
 type SyntaxResult = {

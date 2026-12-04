@@ -22,9 +22,8 @@ const COMPARISON_OPERATORS = new Set([
 ]);
 
 class ParseSyncError extends Error {
-  constructor(recorded = true) {
+  constructor() {
     super('ParseSyncError');
-    this.recorded = recorded;
   }
 }
 
@@ -97,10 +96,6 @@ export class SyntaxAnalyzer {
     return this.tokens[idx];
   }
 
-  previous() {
-    return this.pos > 0 ? this.tokens[this.pos - 1] : null;
-  }
-
   advance() {
     if (!this.isAtEnd()) {
       return this.tokens[this.pos++];
@@ -136,7 +131,7 @@ export class SyntaxAnalyzer {
     if (tok && tok.token === Tokens.ERROR) {
       this.recordError(tok.line, tok.col, describeLexicalError(tok));
       this.advance();
-      throw new ParseSyncError(true);
+      throw new ParseSyncError();
     }
   }
 
@@ -148,7 +143,7 @@ export class SyntaxAnalyzer {
     }
     const pos = tok ? { line: tok.line, col: tok.col } : this.eofPosition();
     this.recordError(pos.line, pos.col, message);
-    throw new ParseSyncError(true);
+    throw new ParseSyncError();
   }
 
   skipNewlines() {
@@ -281,7 +276,7 @@ export class SyntaxAnalyzer {
         pos.col,
         `Unexpected token '${tok ? tok.value : 'EOF'}'; expected newline or ';'.`
       );
-      throw new ParseSyncError(true);
+      throw new ParseSyncError();
     }
 
     return stmts;
@@ -294,7 +289,7 @@ export class SyntaxAnalyzer {
     if (!tok) {
       const pos = this.eofPosition();
       this.recordError(pos.line, pos.col, 'Unexpected end of input.');
-      throw new ParseSyncError(true);
+      throw new ParseSyncError();
     }
 
     if (tok.token === Tokens.KEYWORD) {
@@ -443,7 +438,7 @@ export class SyntaxAnalyzer {
       const tok = this.peek();
       const pos = tok ? { line: tok.line, col: tok.col } : this.eofPosition();
       this.recordError(pos.line, pos.col, 'Expected unit identifier or parenthesized unit expression.');
-      throw new ParseSyncError(true);
+      throw new ParseSyncError();
     }
 
     if (this.check(Tokens.POWER_OPERATOR) || this.check(Tokens.EXPONENTIATION_OPERATOR)) {
@@ -643,7 +638,7 @@ export class SyntaxAnalyzer {
     const tok = this.peek();
     const pos = tok ? { line: tok.line, col: tok.col } : this.eofPosition();
     this.recordError(pos.line, pos.col, "Expected ':' after condition in 'when' statement.");
-    throw new ParseSyncError(true);
+    throw new ParseSyncError();
   }
 
   // <for_stmt> ::= "for" <ID> "in" ( "range" "(" <exp> ")" | <STR_LIT> | <ID> ) ":" <blk> ["else" ":" <blk>]
@@ -675,7 +670,7 @@ export class SyntaxAnalyzer {
       const tok = this.peek();
       const pos = tok ? { line: tok.line, col: tok.col } : this.eofPosition();
       this.recordError(pos.line, pos.col, "Expected 'range(...)', string literal, or identifier after 'in'.");
-      throw new ParseSyncError(true);
+      throw new ParseSyncError();
     }
 
     this.expect(Tokens.DELIMITER, ':', "Expected ':' after 'for' header.");
@@ -892,7 +887,7 @@ export class SyntaxAnalyzer {
     const tok = this.peek();
     const pos = tok ? { line: tok.line, col: tok.col } : this.eofPosition();
     this.recordError(pos.line, pos.col, 'Expected numeric literal.');
-    throw new ParseSyncError(true);
+    throw new ParseSyncError();
   }
 
   parseInputExpression() {
@@ -918,7 +913,7 @@ export class SyntaxAnalyzer {
     if (!tok) {
       const pos = this.eofPosition();
       this.recordError(pos.line, pos.col, 'Expected expression.');
-      throw new ParseSyncError(true);
+      throw new ParseSyncError();
     }
 
     // <num> [ <unit_ann> ]
@@ -1004,7 +999,7 @@ export class SyntaxAnalyzer {
     }
 
     this.recordError(tok.line, tok.col, `Unexpected token '${tok.value}' in expression.`);
-    throw new ParseSyncError(true);
+    throw new ParseSyncError();
   }
 }
 

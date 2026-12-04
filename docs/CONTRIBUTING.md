@@ -55,7 +55,7 @@ scalemaxxing/
 │   ├── COMPILER_CONTRACT.md     # Shared JSON schema for lexer, parser, semantics
 │   └── CONTRIBUTING.md          # This guide
 ├── lexer/                       # Phase 1: Lexical Analyzer (analyzer.js, tokens.js)
-├── parser/                      # Phase 2 (planned): Syntax Analyzer & AST
+├── parser/                      # Phase 2: Syntax Analyzer & AST
 ├── semantic/                    # Phase 3 (planned): Unit & reactive link checker
 ├── frontend/                    # Vite + React app
 │   └── src/mocks/
