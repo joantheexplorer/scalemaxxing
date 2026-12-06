@@ -662,6 +662,40 @@ export class SyntaxAnalyzer {
     return this.parseSimpleStatement();
   }
 
+  // more defined kung papaano dapat nageend ang isang block
+  // this part ung nagfix (hopefully) ng nagaccept na halt and when statement
+  // e.g. halt {a = 1} x = 1 -> dapat rejected pero na accept
+  // kulang siya ng semi-colon, a newline, or a dedent
+  expectBlockTerminator(contextName) {
+    if (this.check(Tokens.DELIMITER, ';')) {
+      this.advance();
+      if (this.check(Tokens.NEWLINE)) {
+        this.advance();
+      }
+      return;
+    }
+    if (this.check(Tokens.NEWLINE)) {
+      this.advance();
+      return;
+    }
+    if (
+      this.isAtEnd() ||
+      this.check(Tokens.DEDENT) ||
+      this.check(Tokens.DELIMITER, ']') ||
+      this.check(Tokens.DELIMITER, '}')
+    ) {
+      return;
+    }
+    this.checkLexicalError();
+    const tok = this.peek();
+    this.recordError(
+      tok.line,
+      tok.col,
+      `Unexpected token '${tok.value}' after '${contextName}' block; expected newline or ';'.`
+    );
+    throw new ParseSyncError();
+  }
+
   // <if_stmt> ::= "if" <exp> ":" <blk> {"elif" <exp> ":" <blk>} ["else" ":" <blk>]
   parseIfStatement() {
     const kw = this.advance();
@@ -742,10 +776,10 @@ export class SyntaxAnalyzer {
         const pos = this.peek() ?? this.eofPosition();
         this.recordError(pos.line, pos.col, "Expected at least one statement inside 'when' '[...]' block.");
       }
+
+      
       this.expect(Tokens.DELIMITER, ']', "Expected ']' to close 'when' block.");
-      if (this.check(Tokens.NEWLINE)) {
-        this.advance();
-      }
+      this.expectBlockTerminator('when'); // na wala na ung orginal na if statement, napunta na sa function na kino-call nito
       return AST.whenStatement(condition, body, kw.line, kw.col);
     }
 
@@ -878,9 +912,7 @@ export class SyntaxAnalyzer {
     }
 
     this.expect(Tokens.DELIMITER, '}', "Expected '}' to close 'halt' block.");
-    if (this.check(Tokens.NEWLINE)) {
-      this.advance();
-    }
+    this.expectBlockTerminator('halt'); // Same changes sa when statement 
     return AST.haltStatement(body, kw.line, kw.col);
   }
 
