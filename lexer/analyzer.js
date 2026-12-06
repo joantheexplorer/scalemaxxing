@@ -35,6 +35,7 @@ export class LexicalAnalyzer {
 
     this.indentStack = [0];
     this.atLineStart = true;
+    this.hasTokensOnLine = false;
     this.pendingTokens = [];
 
     this.getChar();
@@ -244,6 +245,12 @@ export class LexicalAnalyzer {
       if (this.nextChar === ' ' || this.nextChar === '\t') {
         this.getChar();
       } else if (this.nextChar === '\n' || this.nextChar === '\r') {
+        if (this.hasTokensOnLine) {
+          this.pendingTokens.push(
+            createLexeme(Tokens.NEWLINE, 'NEWLINE', this.charLine, this.charCol)
+          );
+          this.hasTokensOnLine = false;
+        }
         if (this.nextChar === '\r' && this.peekChar() === '\n') {
           this.getChar();
         }
@@ -665,6 +672,10 @@ export class LexicalAnalyzer {
 
     // Flush any remaining open indentation levels at EOF
     if (this.charClass === CharClasses.EOF) {
+      if (this.hasTokensOnLine) {
+        this.hasTokensOnLine = false;
+        return createLexeme(Tokens.NEWLINE, 'NEWLINE', this.charLine, this.charCol);
+      }
       if (this.indentStack.length > 1) {
         this.indentStack.pop();
         return createLexeme(Tokens.DEDENT, 'DEDENT', this.currentLine, 1);
@@ -675,6 +686,7 @@ export class LexicalAnalyzer {
     this.lexeme = '';
     this.tokenStartLine = this.charLine;
     this.tokenStartCol = this.charCol;
+    this.hasTokensOnLine = true;
 
     switch (this.charClass) {
       case CharClasses.LETTER:

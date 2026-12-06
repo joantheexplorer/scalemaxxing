@@ -5,6 +5,6 @@
 /docs/                  @joantheexplorer
 /tests/                 @joantheexplorer @rkpineda
 
-# Uncomment once Phase 2 & 3 folders exist
-# /parser/              @rkpineda @rapadagian @kevinjakeasuncion @joantheexplorer
+# Uncomment once Phase 3 folder exists
+/parser/                @rkpineda @rapadagian @kevinjakeasuncion @joantheexplorer
 # /semantic/            @joantheexplorer @rkpineda

@@ -29,6 +29,7 @@ function getTokenColor(token) {
       return '#8ebcff';
     case Tokens.DELIMITER:
       return '#aab2c0';
+    case Tokens.NEWLINE:
     case Tokens.INDENT:
     case Tokens.DEDENT:
       return '#38bdf8';
@@ -55,6 +56,7 @@ function getTokenCategory(token) {
       return 'literal';
     case Tokens.DELIMITER:
       return 'delimiter';
+    case Tokens.NEWLINE:
     case Tokens.INDENT:
     case Tokens.DEDENT:
       return 'indentation';
