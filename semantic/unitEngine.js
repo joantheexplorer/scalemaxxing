@@ -1,14 +1,11 @@
-// gawa ng bakanteng unit map para sa dimensionless values
 export function emptyUnit() {
   return {};
 }
 
-// kopyahin yung unit map para di mabago yung original reference
 export function cloneUnit(unitMap) {
   return { ...unitMap };
 }
 
-// check kung wala nang base units (dimensionless / pure)
 export function isDimensionless(unitMap) {
   return !unitMap || Object.keys(unitMap).length === 0;
 }
@@ -27,32 +24,25 @@ function combineUnits(a, b, sign) {
   return result;
 }
 
-// compute ng derived unit pag nag-multiply (e.g. m * m -> m^2)
 export function multiplyUnits(a, b) {
   return combineUnits(a, b, 1);
 }
 
-// compute ng derived unit pag nag-divide (e.g. m / s -> m/s)
 export function divideUnits(a, b) {
   return combineUnits(a, b, -1);
 }
 
-// i-multiply lahat ng unit exponent kapag ni-raise sa power
 export function powerUnit(unitMap, exponent) {
   if (exponent === 0 || isDimensionless(unitMap)) {
     return emptyUnit();
   }
   const result = {};
   for (const [base, exp] of Object.entries(unitMap)) {
-    const next = exp * exponent;
-    if (next !== 0) {
-      result[base] = next;
-    }
+    result[base] = exp * exponent;
   }
   return result;
 }
 
-// check kung eksaktong pareho yung base units at exponents ng dalawang unit map
 export function unitsEqual(a, b) {
   const keysA = Object.keys(a || {});
   const keysB = Object.keys(b || {});
@@ -86,7 +76,6 @@ export function formatUnit(unitMap) {
   return `${numStr}/${denStr}`;
 }
 
-// format ng unit label para sa error messages (e.g. "[m/s]" o "dimensionless")
 export function formatUnitLabel(unitMap) {
   const formatted = formatUnit(unitMap);
   return formatted ? `[${formatted}]` : 'dimensionless';
@@ -131,64 +120,22 @@ export function evaluateUnitAst(node, unitRegistry) {
   return emptyUnit();
 }
 
-// i-parse pabalik yung string unit galing sa DimDeclaration.unit (e.g. "kg/(m*s^2)")
+// string yung binibigay ng parser sa DimDeclaration.unit kaya kailangan i-parse pabalik sa unit map
 export function parseUnitString(unitStr, unitRegistry) {
   if (!unitStr || typeof unitStr !== 'string') return emptyUnit();
 
-  // i-tokenize muna yung unit string sa ids, ints, ops, at parens
   const tokens = [];
-  let i = 0;
-  while (i < unitStr.length) {
-    const ch = unitStr[i];
-    if (ch === ' ' || ch === '\t') {
-      i++;
-      continue;
-    }
-    if (ch === '*' && unitStr[i + 1] === '*') {
-      tokens.push({ kind: 'POW', value: '**' });
-      i += 2;
-      continue;
-    }
-    if (ch === '^') {
-      tokens.push({ kind: 'POW', value: '^' });
-      i++;
-      continue;
-    }
-    if (ch === '*' || ch === '/' || ch === '(' || ch === ')' || ch === '-') {
-      tokens.push({ kind: ch, value: ch });
-      i++;
-      continue;
-    }
-    if (ch >= '0' && ch <= '9') {
-      let num = '';
-      while (i < unitStr.length && unitStr[i] >= '0' && unitStr[i] <= '9') {
-        num += unitStr[i++];
-      }
-      tokens.push({ kind: 'INT', value: Number(num) });
-      continue;
-    }
-    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_') {
-      let id = '';
-      while (
-        i < unitStr.length &&
-        ((unitStr[i] >= 'a' && unitStr[i] <= 'z') ||
-          (unitStr[i] >= 'A' && unitStr[i] <= 'Z') ||
-          (unitStr[i] >= '0' && unitStr[i] <= '9') ||
-          unitStr[i] === '_')
-      ) {
-        id += unitStr[i++];
-      }
-      tokens.push({ kind: 'ID', value: id });
-      continue;
-    }
-    i++;
+  for (const [tok] of unitStr.matchAll(/\*\*|[*/()^-]|\d+|[A-Za-z_]\w*/g)) {
+    if (tok === '**' || tok === '^') tokens.push({ kind: 'POW', value: tok });
+    else if (tok[0] >= '0' && tok[0] <= '9') tokens.push({ kind: 'INT', value: Number(tok) });
+    else if (/[A-Za-z_]/.test(tok[0])) tokens.push({ kind: 'ID', value: tok });
+    else tokens.push({ kind: tok, value: tok });
   }
 
   let pos = 0;
   const peek = () => tokens[pos] || null;
   const advance = () => tokens[pos++] || null;
 
-  // parse ng * at / left-to-right
   function parseExpr() {
     let left = parseTerm();
     while (peek() && (peek().kind === '*' || peek().kind === '/')) {
@@ -199,7 +146,6 @@ export function parseUnitString(unitStr, unitRegistry) {
     return left;
   }
 
-  // parse ng unit atom o parenthesized group plus optional exponent
   function parseTerm() {
     let base = emptyUnit();
     if (peek()?.kind === '(') {

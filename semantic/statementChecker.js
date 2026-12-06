@@ -1,5 +1,6 @@
 import {
   emptyUnit,
+  cloneUnit,
   isDimensionless,
   unitsEqual,
   formatUnitLabel,
@@ -10,6 +11,7 @@ import {
 import { makeExprResult } from './symbolTable.js';
 import {
   evaluateExpression,
+  evaluateBinaryOp,
   isDimensionlessNumericLiteral,
   collectReferencedIdentifiers,
   formatTypeName,
@@ -17,7 +19,6 @@ import {
 
 const WEIGHTABLE_KINDS = new Set(['dim', 'bind', 'flow']);
 
-// patakbuhin yung listahan ng statements sa loob ng sariling child scope
 export function visitBlock(ctx, stmts) {
   if (!Array.isArray(stmts)) return;
   ctx.enterScope();
@@ -27,7 +28,6 @@ export function visitBlock(ctx, stmts) {
   ctx.exitScope();
 }
 
-// i-dispatch yung bawat statement node papunta sa tamang semantic handler
 export function visitStatement(ctx, node) {
   if (!node || typeof node !== 'object') return;
 
@@ -83,7 +83,7 @@ export function visitStatement(ctx, node) {
   }
 }
 
-// i-register yung custom unit (e.g. unit Velocity = m / s) at i-block yung self-referential definitions
+// i-block ang self-referential custom unit bago i-evaluate at i-register
 function visitUnitDeclaration(ctx, node) {
   const referenced = collectUnitIdentifiers(node.expression);
   if (referenced.has(node.name)) {
@@ -101,14 +101,13 @@ function visitUnitDeclaration(ctx, node) {
   }
 }
 
-// handle ng dim declarations, explicit unit annotations, at inferred units mula sa value
 function visitDimDeclaration(ctx, node) {
   const declaredUnit =
     typeof node.unit === 'string' && node.unit.length > 0
       ? parseUnitString(node.unit, ctx.unitRegistry)
       : null;
 
-  // kapag walang initial value (e.g. dim t: [s]), register agad gamit yung declared unit
+  // walang initial value (e.g. dim t: [s]), register agad gamit yung declared unit
   if (!node.value) {
     ctx.declare(node.name, 'unknown', declaredUnit || emptyUnit(), 'dim', node.line, node.col);
     return;
@@ -124,7 +123,6 @@ function visitDimDeclaration(ctx, node) {
   let resolvedUnit = valRes.unit;
   let unitMismatch = false;
 
-  // kung may explicit unit annotation, check kung tugma yung unit ng assigned expression
   if (declaredUnit !== null) {
     if (!isDimensionless(valRes.unit)) {
       if (!unitsEqual(declaredUnit, valRes.unit)) {
@@ -152,7 +150,6 @@ function visitDimDeclaration(ctx, node) {
   ctx.declare(node.name, valRes.type, resolvedUnit, 'dim', node.line, node.col, !unitMismatch);
 }
 
-// siguraduhin na walang dimensional unit yung pure variable declaration
 function visitPureDeclaration(ctx, node) {
   const valRes = node.value ? evaluateExpression(ctx, node.value) : makeExprResult();
   let hasUnitError = false;
@@ -169,7 +166,31 @@ function visitPureDeclaration(ctx, node) {
   ctx.declare(node.name, valRes.type, emptyUnit(), 'pure', node.line, node.col, !valRes.hasError && !hasUnitError);
 }
 
-// validate ng weight declaration at siguraduhin na dimensionless number nasa [0, 1] yung value
+// pwede lang mag-weight sa dim/bind/flow, bawal sa unit/pure/duplicate weight
+function requireWeightableTarget(ctx, sym, name, node, isDeclaration = false) {
+  if (!sym) return false;
+  if (WEIGHTABLE_KINDS.has(sym.kind)) return true;
+
+  if (sym.kind === 'unit') {
+    ctx.recordError(node.line, node.col, `Cannot assign weight to unit definition '${name}'.`);
+    return false;
+  }
+  if (isDeclaration && sym.kind === 'weight' && ctx.currentScope().get(name) === sym) {
+    ctx.recordError(
+      node.line,
+      node.col,
+      `Duplicate declaration of '${name}' (already declared on line ${sym.line}).`
+    );
+    return false;
+  }
+  ctx.recordError(
+    node.line,
+    node.col,
+    `Cannot assign weight to ${sym.kind} variable '${name}'; target must be a dimensional or reactive variable.`
+  );
+  return false;
+}
+
 function visitWeightDeclaration(ctx, node) {
   const valRes = node.value ? evaluateExpression(ctx, node.value) : makeExprResult();
   const valueOk = ctx.checkWeightValue(
@@ -179,39 +200,21 @@ function visitWeightDeclaration(ctx, node) {
     node.name
   );
 
-  // pwede mag-set ng weight sa existing dim/bind/flow variable, pero bawal sa pure/unit o duplicate weight
-  const existing = ctx.currentScope().get(node.name);
+  const existing = ctx.lookup(node.name);
   if (existing) {
-    if (!WEIGHTABLE_KINDS.has(existing.kind)) {
-      ctx.recordError(
-        node.line,
-        node.col,
-        existing.kind === 'pure'
-          ? `Cannot assign weight to pure variable '${node.name}'; target must be a dimensional or reactive variable.`
-          : `Duplicate declaration of '${node.name}' (already declared on line ${existing.line}).`
-      );
-    }
+    requireWeightableTarget(ctx, existing, node.name, node, true);
     return;
   }
 
   ctx.declare(node.name, valRes.type, emptyUnit(), 'weight', node.line, node.col, !valRes.hasError && valueOk);
 }
 
-// check ng <id>.weight = <num>: dapat dim/bind/flow target at dimensionless number nasa [0, 1]
 function visitWeightAssignment(ctx, node) {
-  const target = ctx.requireTarget(
-    node.target,
-    node.line,
-    node.col,
-    `Cannot assign weight to unit definition '${node.target}'.`
-  );
-
-  if (target && !WEIGHTABLE_KINDS.has(target.kind)) {
-    ctx.recordError(
-      node.line,
-      node.col,
-      `Cannot assign weight to ${target.kind} variable '${node.target}'; target must be a dimensional or reactive variable.`
-    );
+  const target = ctx.lookup(node.target);
+  if (!target) {
+    ctx.recordError(node.line, node.col, `Undeclared identifier '${node.target}'.`);
+  } else {
+    requireWeightableTarget(ctx, target, node.target, node, false);
   }
 
   if (node.value) {
@@ -225,21 +228,25 @@ function visitWeightAssignment(ctx, node) {
   }
 }
 
-// validate ng bind (<=>) at flow (=>) links: cycle check, target kind, at unit consistency
+// bind (<=>) at flow (=>): scope-safe cycle check at unit consistency
 function visitLinkStatement(ctx, node) {
   const kind = node.type === 'FlowStatement' ? 'flow' : 'bind';
   const exprRes = node.expression ? evaluateExpression(ctx, node.expression) : makeExprResult();
-  const deps = collectReferencedIdentifiers(node.expression);
+  const depSymbols = new Set();
+  for (const depName of collectReferencedIdentifiers(node.expression)) {
+    const depSym = ctx.lookup(depName);
+    if (depSym) depSymbols.add(depSym);
+  }
   const existing = ctx.lookup(node.target);
 
-  if (existing && existing.kind === 'unit') {
-    ctx.recordError(node.line, node.col, `Cannot apply '${node.operator}' to unit definition '${node.target}'.`);
-    return;
-  }
+  if (existing) {
+    if (existing.kind === 'unit') {
+      ctx.recordError(node.line, node.col, `Cannot apply '${node.operator}' to unit definition '${node.target}'.`);
+      return;
+    }
+    if (exprRes.hasError) return;
 
-  // check muna kung magkakaroon ng direct o indirect cycle sa static dependency graph
-  if (!exprRes.hasError) {
-    const cycle = ctx.detectLinkCycle(node.target, deps);
+    const cycle = ctx.detectLinkCycle(existing, depSymbols);
     if (cycle) {
       ctx.recordError(
         node.line,
@@ -248,88 +255,66 @@ function visitLinkStatement(ctx, node) {
       );
       return;
     }
-  }
 
-  // pag declared na yung target, i-check kung compatible yung unit niya sa right-hand expression
-  if (existing) {
-    let linkOk = !exprRes.hasError;
-    if (!exprRes.hasError) {
-      if (existing.kind === 'pure' && !isDimensionless(exprRes.unit)) {
-        ctx.recordError(
-          node.line,
-          node.col,
-          `Unit mismatch in '${node.operator}' link for pure variable '${node.target}': cannot bind '${formatUnitLabel(exprRes.unit)}'.`
-        );
-        linkOk = false;
-      } else if (!unitsEqual(existing.unitMap, exprRes.unit)) {
-        ctx.recordError(
-          node.line,
-          node.col,
-          `Unit mismatch in '${node.operator}' link for '${node.target}': expected '${formatUnitLabel(existing.unitMap)}', got '${formatUnitLabel(exprRes.unit)}'.`
-        );
-        linkOk = false;
-      }
+    if (existing.kind === 'pure' && !isDimensionless(exprRes.unit)) {
+      ctx.recordError(
+        node.line,
+        node.col,
+        `Unit mismatch in '${node.operator}' link for pure variable '${node.target}': cannot bind '${formatUnitLabel(exprRes.unit)}'.`
+      );
+      return;
     }
-    if (linkOk) {
-      if (kind === 'flow') existing.isFlowTarget = true;
-      ctx.registerLinkDeps(node.target, deps);
+    if (!unitsEqual(existing.unitMap, exprRes.unit)) {
+      ctx.recordError(
+        node.line,
+        node.col,
+        `Unit mismatch in '${node.operator}' link for '${node.target}': expected '${formatUnitLabel(existing.unitMap)}', got '${formatUnitLabel(exprRes.unit)}'.`
+      );
+      return;
     }
+
+    if (kind === 'flow') existing.isFlowTarget = true;
+    ctx.registerLinkDeps(existing, depSymbols);
     return;
   }
 
-  // pag di pa declared yung target ng bind/flow, i-register na lang siya sa current scope
-  const declared = ctx.declare(node.target, exprRes.type, exprRes.unit, kind, node.line, node.col, !exprRes.hasError);
-  if (declared && !exprRes.hasError) {
-    ctx.registerLinkDeps(node.target, deps);
+  // auto-declare pag di pa nakadeclare yung target ng bind/flow
+  const entry = ctx.declare(node.target, exprRes.type, exprRes.unit, kind, node.line, node.col, !exprRes.hasError);
+  if (entry && !exprRes.hasError) {
+    ctx.registerLinkDeps(entry, depSymbols);
   }
 }
 
-// check ng assignment at compound assignment (=, +=, -=, *=, /=, **=) para sa mutability at unit compatibility
 function visitAssignmentStatement(ctx, node) {
   const target = ctx.requireMutableTarget(node.target, node.line, node.col, 'assign to');
   const exprRes = node.expression ? evaluateExpression(ctx, node.expression) : makeExprResult();
   if (!target || exprRes.hasError) return;
 
   const op = node.operator;
-  // direct at additive assignments: kailangan tugma yung unit ng target at rhs
-  if (op === '=' || op === '+=' || op === '-=' || op === '%=') {
-    if (target.kind === 'pure' && !isDimensionless(exprRes.unit)) {
-      ctx.recordError(
-        node.line,
-        node.col,
-        `Pure variable '${node.target}' cannot be assigned dimensional unit '${formatUnitLabel(exprRes.unit)}'.`
-      );
-    } else if (!unitsEqual(target.unitMap, exprRes.unit)) {
-      ctx.recordError(
-        node.line,
-        node.col,
-        `Unit mismatch in '${op}' assignment to '${node.target}': expected '${formatUnitLabel(target.unitMap)}', got '${formatUnitLabel(exprRes.unit)}'.`
-      );
-    }
-  // in-place scaling (*=, /=, //=): dapat dimensionless yung rhs para di magbago yung unit ng var
-  } else if (op === '*=' || op === '/=' || op === '//=') {
-    if (!isDimensionless(exprRes.unit)) {
-      ctx.recordError(
-        node.line,
-        node.col,
-        `Unit mismatch in '${op}' assignment to '${node.target}': right-hand side must be dimensionless, got '${formatUnitLabel(exprRes.unit)}'.`
-      );
-    }
-  // in-place power (**=): bawal baguhin yung physical unit ng dimensional variable
-  } else if (op === '**=') {
-    if (!isDimensionless(exprRes.unit)) {
-      ctx.recordError(node.line, node.col, `Exponent in '**=' assignment to '${node.target}' must be dimensionless.`);
-    } else if (!isDimensionless(target.unitMap) && exprRes.constValue !== 1) {
-      ctx.recordError(
-        node.line,
-        node.col,
-        `Cannot apply '**=' to dimensional variable '${node.target}' ('${formatUnitLabel(target.unitMap)}') because it changes its unit.`
-      );
-    }
+  let result = exprRes;
+
+  // i-delegate yung compound ops (+=, -=, *=, /=, //=, %=, **=) sa shared binary op checker
+  if (op !== '=' && op.endsWith('=')) {
+    const leftRes = makeExprResult(target.type, cloneUnit(target.unitMap));
+    result = evaluateBinaryOp(ctx, op.slice(0, -1), leftRes, exprRes, node);
+    if (result.hasError) return;
+  }
+
+  if (target.kind === 'pure' && !isDimensionless(result.unit)) {
+    ctx.recordError(
+      node.line,
+      node.col,
+      `Pure variable '${node.target}' cannot be assigned dimensional unit '${formatUnitLabel(result.unit)}'.`
+    );
+  } else if (!unitsEqual(target.unitMap, result.unit)) {
+    ctx.recordError(
+      node.line,
+      node.col,
+      `Unit mismatch in '${op}' assignment to '${node.target}': expected '${formatUnitLabel(target.unitMap)}', got '${formatUnitLabel(result.unit)}'.`
+    );
   }
 }
 
-// evaluate ng if, mga elif branches, at optional else block
 function visitIfStatement(ctx, node) {
   if (node.condition) evaluateExpression(ctx, node.condition);
   visitBlock(ctx, node.consequent);
@@ -344,7 +329,7 @@ function visitIfStatement(ctx, node) {
   if (node.alternate) visitBlock(ctx, node.alternate);
 }
 
-// validate na iterable yung expression sa for loop (range(), string, o unknown lang; bawal int/float/bool/char/none/dim)
+// range(), string, o unknown lang ang iterable sa for loop
 function visitForStatement(ctx, node) {
   let loopType = 'unknown';
   if (node.iterable) {

@@ -27,7 +27,6 @@ export function isDimensionlessNumericLiteral(node) {
   return node.type === 'InputExpression';
 }
 
-// i-promote sa float kapag may float sa kahit isang operand
 function promoteNumericType(leftType, rightType) {
   if (leftType === 'float' || rightType === 'float') return 'float';
   if (leftType === 'int' || rightType === 'int') return 'int';
@@ -43,22 +42,19 @@ export function formatTypeName(res) {
   return res.isNone ? 'none' : res.type;
 }
 
-// shared relational type check: ordering kailangan parehong numeric o parehong text; equality payag sa None/unknown/numeric widening
+// ordering kailangan parehong numeric o parehong text; equality payag din sa None at same-type
 function areRelationallyCompatible(op, left, right) {
-  if (EQUALITY_OPS.has(op)) {
-    if (left.isNone || right.isNone) return true;
-    if (left.type === 'unknown' || right.type === 'unknown') return true;
-    if (isNumericType(left.type) && isNumericType(right.type)) return true;
-    return left.type === right.type;
-  }
-
-  if (left.isNone || right.isNone) return false;
+  if (left.isNone || right.isNone) return EQUALITY_OPS.has(op);
   if (left.type === 'unknown' || right.type === 'unknown') return true;
   if (isNumericType(left.type) && isNumericType(right.type)) return true;
-  if ((left.type === 'string' && right.type === 'string') || (left.type === 'char' && right.type === 'char')) {
-    return true;
+
+  if (EQUALITY_OPS.has(op)) {
+    return left.type === right.type;
   }
-  return false;
+  return (
+    (left.type === 'string' && right.type === 'string') ||
+    (left.type === 'char' && right.type === 'char')
+  );
 }
 
 // kunin lahat ng live variable references sa rhs expression ng bind/flow (skip snap() dahil static copy yun)
@@ -98,14 +94,12 @@ export function collectReferencedIdentifiers(node, out = new Set()) {
   return out;
 }
 
-// evaluate ng kahit anong expression node para makuha yung type, unit, at const value nito
 export function evaluateExpression(ctx, node) {
   if (!node || typeof node !== 'object') {
     return makeExprResult();
   }
 
   switch (node.type) {
-    // literal values (int, float, string, char, bool, None)
     case 'Literal': {
       const type = node.literalType === 'none' ? 'unknown' : node.literalType;
       const constValue = typeof node.value === 'number' ? node.value : null;
@@ -115,7 +109,7 @@ export function evaluateExpression(ctx, node) {
       });
     }
 
-    // variable lookup; bawal gamitin yung unit definition na parang variable
+    // bawal gamitin yung unit definition na parang value
     case 'Identifier': {
       const sym = ctx.requireTarget(
         node.name,
@@ -127,7 +121,6 @@ export function evaluateExpression(ctx, node) {
       return makeExprResult(sym.type, cloneUnit(sym.unitMap));
     }
 
-    // numeric value na may physical unit annotation (e.g. 100.0 [m])
     case 'Quantity': {
       const valRes = evaluateExpression(ctx, node.value);
       const unitMap = evaluateUnitAst(node.unit, ctx.unitRegistry);
@@ -137,7 +130,6 @@ export function evaluateExpression(ctx, node) {
       });
     }
 
-    // input() o cast tulad ng float(input())
     case 'InputExpression':
       return makeExprResult(node.castType || 'string');
 
@@ -207,7 +199,6 @@ export function evaluateExpression(ctx, node) {
     case 'CallExpression':
       return evaluateCall(ctx, node);
 
-    // member access (e.g. obj.prop); check muna kung declared yung object
     case 'MemberExpression': {
       const objRes = evaluateExpression(ctx, node.object);
       return makeExprResult('unknown', emptyUnit(), { hasError: objRes.hasError });
@@ -218,21 +209,21 @@ export function evaluateExpression(ctx, node) {
   }
 }
 
-// check ng binary operators: logical, relational, arithmetic, at derived units
 function evaluateBinary(ctx, node) {
   const left = evaluateExpression(ctx, node.left);
   const right = evaluateExpression(ctx, node.right);
   if (left.hasError || right.hasError) return makeErrorResult();
+  return evaluateBinaryOp(ctx, node.operator, left, right, node);
+}
 
-  const op = node.operator;
+// shared operator checker para sa binary expressions at compound assignments (+=, -=, *=, /=, etc.)
+export function evaluateBinaryOp(ctx, op, left, right, node) {
   const bothConst = left.constValue !== null && right.constValue !== null;
 
-  // logical operators laging bool yung result
   if (op === 'and' || op === 'or') {
     return makeExprResult('bool');
   }
 
-  // relational checks: dapat parehong comparable yung primitive types at tugma yung units
   if (ORDERING_OPS.has(op) || EQUALITY_OPS.has(op)) {
     if (!areRelationallyCompatible(op, left, right)) {
       ctx.recordError(
@@ -266,7 +257,6 @@ function evaluateBinary(ctx, node) {
     return makeExprResult('string');
   }
 
-  // lahat ng arithmetic ops ay kailangan numeric operands
   if (!isNumericOrUnknown(left) || !isNumericOrUnknown(right)) {
     ctx.recordError(
       node.line,
@@ -276,7 +266,6 @@ function evaluateBinary(ctx, node) {
     return makeErrorResult();
   }
 
-  // addition, subtraction, at modulo: bawal pagsamahin yung magkaibang unit
   if (op === '+' || op === '-' || op === '%') {
     if (!unitsEqual(left.unit, right.unit)) {
       const bothHaveUnits = !isDimensionless(left.unit) && !isDimensionless(right.unit);
@@ -299,7 +288,6 @@ function evaluateBinary(ctx, node) {
     });
   }
 
-  // multiplication: i-combine yung units ng dalawang side
   if (op === '*') {
     return makeExprResult(
       promoteNumericType(left.type, right.type),
@@ -323,7 +311,6 @@ function evaluateBinary(ctx, node) {
     );
   }
 
-  // exponentiation: dapat dimensionless yung exponent at constant int pag may unit yung base
   if (op === '**' || op === '^') {
     if (!isDimensionless(right.unit)) {
       ctx.recordError(
@@ -360,12 +347,11 @@ function evaluateBinary(ctx, node) {
   return makeExprResult();
 }
 
-// evaluate ng built-in calls (snap, emit, range) at iba pang function calls
 function evaluateCall(ctx, node) {
   const args = Array.isArray(node.arguments) ? node.arguments : [];
   const calleeName = node.callee?.type === 'Identifier' ? node.callee.name : null;
 
-  // binabalik ng snap() ay static dimensionless copy para pwede i-save sa pure var
+  // static dimensionless copy ang balik ng snap() para pwede i-save sa pure var
   if (calleeName === 'snap') {
     const argRes = args[0] ? evaluateExpression(ctx, args[0]) : makeExprResult();
     return makeExprResult(argRes.type === 'unknown' ? 'float' : argRes.type, emptyUnit(), {
@@ -373,13 +359,11 @@ function evaluateCall(ctx, node) {
     });
   }
 
-  // validate lang kung declared yung argument na pinapasa sa emit()
   if (calleeName === 'emit') {
     const argRes = args[0] ? evaluateExpression(ctx, args[0]) : makeExprResult();
     return makeExprResult('unknown', emptyUnit(), { hasError: argRes.hasError });
   }
 
-  // dapat dimensionless yung limit argument ng range()
   if (calleeName === 'range') {
     const argRes = args[0] ? evaluateExpression(ctx, args[0]) : makeExprResult();
     if (!argRes.hasError && !isDimensionless(argRes.unit)) {
@@ -393,7 +377,6 @@ function evaluateCall(ctx, node) {
     return makeExprResult('int', emptyUnit(), { hasError: argRes.hasError });
   }
 
-  // check kung declared yung non-builtin callee at i-evaluate lahat ng arguments
   let hasError = false;
   if (calleeName && !BUILTIN_FUNCTIONS.has(calleeName)) {
     if (!ctx.lookup(calleeName)) {
