@@ -10,7 +10,7 @@ export function isNumericType(type) {
   return type === 'int' || type === 'float';
 }
 
-// gawa ng standard expression result object para pare-pareho ung return shape
+// gawa ng standard expression result object para pare-pareho yung return shape
 export function makeExprResult(type = 'unknown', unit = emptyUnit(), extra = {}) {
   return {
     type,
@@ -26,11 +26,12 @@ export function makeErrorResult(type = 'unknown') {
   return makeExprResult(type, emptyUnit(), { hasError: true });
 }
 
-// hawak nito yung scope stack, custom unit registry, symbol table, at error list
+// hawak nito yung scope stack, custom unit registry, link graph, symbol table, at error list
 export class SemanticContext {
   constructor() {
     this.scopes = [new Map()];
     this.unitRegistry = new Map();
+    this.linkDeps = new Map();
     this.symbolTable = [];
     this.errors = [];
   }
@@ -45,14 +46,14 @@ export class SemanticContext {
     this.scopes.push(new Map());
   }
 
-  // labas sa current block scope pero iwan palagi ung global scope
+  // labas sa current block scope pero iwan palagi yung global scope
   exitScope() {
     if (this.scopes.length > 1) {
       this.scopes.pop();
     }
   }
 
-  // hanapin ung symbol mula inner scope palabas hanggang global
+  // hanapin yung symbol mula inner scope palabas hanggang global
   lookup(name) {
     for (let i = this.scopes.length - 1; i >= 0; i--) {
       if (this.scopes[i].has(name)) {
@@ -62,7 +63,7 @@ export class SemanticContext {
     return null;
   }
 
-  // idagdag ung semantic error sa list na may line at col
+  // idagdag yung semantic error sa list na may line at col
   recordError(line, col, message) {
     this.errors.push({
       line: line ?? 1,
@@ -120,12 +121,69 @@ export class SemanticContext {
     return sym;
   }
 
-  // siguraduhin na numeric at dimensionless yung binibigay na weight value
-  checkWeightValue(valRes, line, col, message) {
-    if (!valRes.hasError && (!isNumericType(valRes.type) || !isDimensionless(valRes.unit))) {
-      this.recordError(line, col, message);
+  // shared mutability guard para sa assignments at ++/-- (bawal unit at one-way flow target)
+  requireMutableTarget(name, line, col, action) {
+    const sym = this.requireTarget(name, line, col, `Cannot ${action} unit definition '${name}'.`);
+    if (!sym) return null;
+    if (sym.kind === 'flow' || sym.isFlowTarget) {
+      this.recordError(line, col, `Cannot ${action} one-way flow variable '${name}'.`);
+      return null;
+    }
+    return sym;
+  }
+
+  // siguraduhin na numeric, dimensionless, at nasa [0, 1] range yung weight value
+  checkWeightValue(valRes, line, col, label) {
+    if (valRes.hasError) return false;
+    if (!isNumericType(valRes.type) || !isDimensionless(valRes.unit)) {
+      this.recordError(line, col, `Weight for '${label}' must be a dimensionless number.`);
+      return false;
+    }
+    if (valRes.constValue !== null && (valRes.constValue < 0 || valRes.constValue > 1)) {
+      this.recordError(
+        line,
+        col,
+        `Weight for '${label}' must be between 0 and 1, got ${valRes.constValue}.`
+      );
       return false;
     }
     return true;
+  }
+
+  // dfs cycle detection bago magdagdag ng bind/flow dependency edge (huli direct at indirect cycles)
+  detectLinkCycle(target, deps) {
+    if (deps.has(target)) {
+      return [target, target];
+    }
+
+    const visited = new Set();
+    const dfs = (current, path) => {
+      if (current === target) return path;
+      if (visited.has(current)) return null;
+      visited.add(current);
+
+      const nextSet = this.linkDeps.get(current);
+      if (!nextSet) return null;
+      for (const next of nextSet) {
+        const cycle = dfs(next, [...path, next]);
+        if (cycle) return cycle;
+      }
+      return null;
+    };
+
+    for (const dep of deps) {
+      const cycle = dfs(dep, [target, dep]);
+      if (cycle) return cycle;
+    }
+    return null;
+  }
+
+  // i-save yung dependency edges ng target para sa subsequent cycle checks
+  registerLinkDeps(target, deps) {
+    const existing = this.linkDeps.get(target) || new Set();
+    for (const dep of deps) {
+      existing.add(dep);
+    }
+    this.linkDeps.set(target, existing);
   }
 }

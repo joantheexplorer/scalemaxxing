@@ -11,10 +11,11 @@ import {
 } from './unitEngine.js';
 import { isNumericType, makeExprResult, makeErrorResult } from './symbolTable.js';
 
-const RELATIONAL_OPS = new Set(['<', '>', '<=', '>=', '==', '!=']);
+const ORDERING_OPS = new Set(['<', '>', '<=', '>=']);
+const EQUALITY_OPS = new Set(['==', '!=']);
 const BUILTIN_FUNCTIONS = new Set(['snap', 'emit', 'range', 'print', 'input', 'int', 'float', 'string', 'bool']);
 
-// check kung raw number o input() lng yung node para pede mag-adopt ng explicit dim unit
+// check kung raw number o input() lang yung node para pwede mag-adopt ng explicit dim unit
 export function isDimensionlessNumericLiteral(node) {
   if (!node) return false;
   if (node.type === 'Literal') {
@@ -38,11 +39,66 @@ function isNumericOrUnknown(res) {
   return !res.isNone && (isNumericType(res.type) || res.type === 'unknown');
 }
 
-function formatTypeName(res) {
+export function formatTypeName(res) {
   return res.isNone ? 'none' : res.type;
 }
 
-// evaluate ng kahit anong expression node pra makuha yung type, unit, at const value nito
+// shared relational type check: ordering kailangan parehong numeric o parehong text; equality payag sa None/unknown/numeric widening
+function areRelationallyCompatible(op, left, right) {
+  if (EQUALITY_OPS.has(op)) {
+    if (left.isNone || right.isNone) return true;
+    if (left.type === 'unknown' || right.type === 'unknown') return true;
+    if (isNumericType(left.type) && isNumericType(right.type)) return true;
+    return left.type === right.type;
+  }
+
+  if (left.isNone || right.isNone) return false;
+  if (left.type === 'unknown' || right.type === 'unknown') return true;
+  if (isNumericType(left.type) && isNumericType(right.type)) return true;
+  if ((left.type === 'string' && right.type === 'string') || (left.type === 'char' && right.type === 'char')) {
+    return true;
+  }
+  return false;
+}
+
+// kunin lahat ng live variable references sa rhs expression ng bind/flow (skip snap() dahil static copy yun)
+export function collectReferencedIdentifiers(node, out = new Set()) {
+  if (!node || typeof node !== 'object') return out;
+  switch (node.type) {
+    case 'Identifier':
+      out.add(node.name);
+      break;
+    case 'BinaryExpression':
+      collectReferencedIdentifiers(node.left, out);
+      collectReferencedIdentifiers(node.right, out);
+      break;
+    case 'UnaryExpression':
+    case 'UpdateExpression':
+      collectReferencedIdentifiers(node.argument, out);
+      break;
+    case 'Quantity':
+      collectReferencedIdentifiers(node.value, out);
+      break;
+    case 'MemberExpression':
+      collectReferencedIdentifiers(node.object, out);
+      break;
+    case 'CallExpression': {
+      const calleeName = node.callee?.type === 'Identifier' ? node.callee.name : null;
+      if (calleeName === 'snap') break;
+      if (Array.isArray(node.arguments)) {
+        for (const arg of node.arguments) {
+          collectReferencedIdentifiers(arg, out);
+        }
+      }
+      break;
+    }
+    default:
+      break;
+  }
+  return out;
+}
+
+// evaluate ng kahit anong expression node para makuha yung type, unit, at const value nito
 export function evaluateExpression(ctx, node) {
   if (!node || typeof node !== 'object') {
     return makeExprResult();
@@ -59,7 +115,7 @@ export function evaluateExpression(ctx, node) {
       });
     }
 
-    // variable lookup.. bawal gamitin yung unit definition na parang variable
+    // variable lookup; bawal gamitin yung unit definition na parang variable
     case 'Identifier': {
       const sym = ctx.requireTarget(
         node.name,
@@ -109,15 +165,36 @@ export function evaluateExpression(ctx, node) {
       return makeExprResult('bool');
     }
 
-    // prefix/postfix ++ at --; retain ung type at unit ng variable
+    // prefix/postfix ++ at --: bawal sa non-mutable (unit/flow), non-numeric, at dimensional dim vars
     case 'UpdateExpression': {
-      const argRes = evaluateExpression(ctx, node.argument);
-      if (argRes.hasError) return makeErrorResult();
+      let argRes;
+      if (node.argument?.type === 'Identifier') {
+        const sym = ctx.requireMutableTarget(
+          node.argument.name,
+          node.line,
+          node.col,
+          `apply '${node.operator}' to`
+        );
+        if (!sym) return makeErrorResult();
+        argRes = makeExprResult(sym.type, cloneUnit(sym.unitMap));
+      } else {
+        argRes = evaluateExpression(ctx, node.argument);
+        if (argRes.hasError) return makeErrorResult();
+      }
+
       if (!isNumericOrUnknown(argRes)) {
         ctx.recordError(
           node.line,
           node.col,
           `Type mismatch: cannot apply '${node.operator}' to '${formatTypeName(argRes)}'.`
+        );
+        return makeErrorResult();
+      }
+      if (!isDimensionless(argRes.unit)) {
+        ctx.recordError(
+          node.line,
+          node.col,
+          `Unit mismatch: cannot apply '${node.operator}' to dimensional value '${formatUnitLabel(argRes.unit)}'.`
         );
         return makeErrorResult();
       }
@@ -130,7 +207,7 @@ export function evaluateExpression(ctx, node) {
     case 'CallExpression':
       return evaluateCall(ctx, node);
 
-    // member access (e.g. obj.prop); check muna kung declared ung object
+    // member access (e.g. obj.prop); check muna kung declared yung object
     case 'MemberExpression': {
       const objRes = evaluateExpression(ctx, node.object);
       return makeExprResult('unknown', emptyUnit(), { hasError: objRes.hasError });
@@ -155,9 +232,18 @@ function evaluateBinary(ctx, node) {
     return makeExprResult('bool');
   }
 
-  // relational checks: dapat tugma ung unit ng left at right (maliban pag compare sa None)
-  if (RELATIONAL_OPS.has(op)) {
-    const comparingNone = (op === '==' || op === '!=') && (left.isNone || right.isNone);
+  // relational checks: dapat parehong comparable yung primitive types at tugma yung units
+  if (ORDERING_OPS.has(op) || EQUALITY_OPS.has(op)) {
+    if (!areRelationallyCompatible(op, left, right)) {
+      ctx.recordError(
+        node.line,
+        node.col,
+        `Type mismatch: cannot compare '${formatTypeName(left)}' and '${formatTypeName(right)}' with '${op}'.`
+      );
+      return makeErrorResult('bool');
+    }
+
+    const comparingNone = EQUALITY_OPS.has(op) && (left.isNone || right.isNone);
     if (!comparingNone && !unitsEqual(left.unit, right.unit)) {
       ctx.recordError(
         node.line,
@@ -222,7 +308,7 @@ function evaluateBinary(ctx, node) {
     );
   }
 
-  // division at floor division: i-divide ung units (nagka-cancel pag pareho)
+  // division at floor division: i-divide yung units (nagka-cancel pag pareho)
   if (op === '/' || op === '//') {
     const constValue =
       bothConst && right.constValue !== 0
@@ -237,7 +323,7 @@ function evaluateBinary(ctx, node) {
     );
   }
 
-  // exponentiation: dapat dimensionless ung exponent at constant int pag may unit ung base
+  // exponentiation: dapat dimensionless yung exponent at constant int pag may unit yung base
   if (op === '**' || op === '^') {
     if (!isDimensionless(right.unit)) {
       ctx.recordError(
@@ -254,7 +340,7 @@ function evaluateBinary(ctx, node) {
       });
     }
 
-    // kailangan constant int yung exponent pag may unit para ma-compute ung bagong power (e.g. m^3)
+    // kailangan constant int yung exponent pag may unit para ma-compute yung bagong power (e.g. m^3)
     if (right.constValue === null || !Number.isInteger(right.constValue)) {
       ctx.recordError(
         node.line,
@@ -293,7 +379,7 @@ function evaluateCall(ctx, node) {
     return makeExprResult('unknown', emptyUnit(), { hasError: argRes.hasError });
   }
 
-  // dapat dimensionless ung limit argument ng range()
+  // dapat dimensionless yung limit argument ng range()
   if (calleeName === 'range') {
     const argRes = args[0] ? evaluateExpression(ctx, args[0]) : makeExprResult();
     if (!argRes.hasError && !isDimensionless(argRes.unit)) {
@@ -307,7 +393,7 @@ function evaluateCall(ctx, node) {
     return makeExprResult('int', emptyUnit(), { hasError: argRes.hasError });
   }
 
-  // check kung declared ung non-builtin callee at i-evaluate lahat ng arguments
+  // check kung declared yung non-builtin callee at i-evaluate lahat ng arguments
   let hasError = false;
   if (calleeName && !BUILTIN_FUNCTIONS.has(calleeName)) {
     if (!ctx.lookup(calleeName)) {

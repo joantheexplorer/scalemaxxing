@@ -101,6 +101,18 @@ function resolveUnitAtom(name, unitRegistry) {
   return { [name]: 1 };
 }
 
+// kunin lahat ng unit identifier names sa loob ng unit expression ast (pang-check ng self-ref)
+export function collectUnitIdentifiers(node, out = new Set()) {
+  if (!node || typeof node !== 'object') return out;
+  if (node.type === 'Identifier') {
+    out.add(node.name);
+  } else if (node.type === 'BinaryExpression') {
+    collectUnitIdentifiers(node.left, out);
+    collectUnitIdentifiers(node.right, out);
+  }
+  return out;
+}
+
 // i-evaluate yung ast ng unit expression (m/s, kg*m/(s*s), s^2) papuntang canonical unit map
 export function evaluateUnitAst(node, unitRegistry) {
   if (!node) return emptyUnit();
