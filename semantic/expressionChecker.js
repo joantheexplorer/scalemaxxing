@@ -9,7 +9,7 @@ import {
   formatUnitLabel,
   evaluateUnitAst,
 } from './unitEngine.js';
-import { makeExprResult, makeErrorResult } from './symbolTable.js';
+import { isNumericType, makeExprResult, makeErrorResult } from './symbolTable.js';
 
 const RELATIONAL_OPS = new Set(['<', '>', '<=', '>=', '==', '!=']);
 const BUILTIN_FUNCTIONS = new Set(['snap', 'emit', 'range', 'print', 'input', 'int', 'float', 'string', 'bool']);
@@ -31,6 +31,15 @@ function promoteNumericType(leftType, rightType) {
   if (leftType === 'float' || rightType === 'float') return 'float';
   if (leftType === 'int' || rightType === 'int') return 'int';
   return 'unknown';
+}
+
+// payagan ang int, float, o unknown (hindi None) para iwas cascading errors sa uninitialized dim
+function isNumericOrUnknown(res) {
+  return !res.isNone && (isNumericType(res.type) || res.type === 'unknown');
+}
+
+function formatTypeName(res) {
+  return res.isNone ? 'none' : res.type;
 }
 
 // evaluate ng kahit anong expression node pra makuha yung type, unit, at const value nito
@@ -81,6 +90,14 @@ export function evaluateExpression(ctx, node) {
       const argRes = evaluateExpression(ctx, node.argument);
       if (argRes.hasError) return makeErrorResult();
       if (node.operator === '+' || node.operator === '-') {
+        if (!isNumericOrUnknown(argRes)) {
+          ctx.recordError(
+            node.line,
+            node.col,
+            `Type mismatch: cannot apply unary '${node.operator}' to '${formatTypeName(argRes)}'.`
+          );
+          return makeErrorResult();
+        }
         const constValue =
           argRes.constValue !== null
             ? node.operator === '-'
@@ -95,7 +112,16 @@ export function evaluateExpression(ctx, node) {
     // prefix/postfix ++ at --; retain ung type at unit ng variable
     case 'UpdateExpression': {
       const argRes = evaluateExpression(ctx, node.argument);
-      return makeExprResult(argRes.type, cloneUnit(argRes.unit), { hasError: argRes.hasError });
+      if (argRes.hasError) return makeErrorResult();
+      if (!isNumericOrUnknown(argRes)) {
+        ctx.recordError(
+          node.line,
+          node.col,
+          `Type mismatch: cannot apply '${node.operator}' to '${formatTypeName(argRes)}'.`
+        );
+        return makeErrorResult();
+      }
+      return makeExprResult(argRes.type, cloneUnit(argRes.unit));
     }
 
     case 'BinaryExpression':
@@ -143,18 +169,29 @@ function evaluateBinary(ctx, node) {
     return makeExprResult('bool');
   }
 
+  // string concatenation lang ang pinapayagan sa non-numeric '+'
+  if (
+    op === '+' &&
+    left.type === 'string' &&
+    right.type === 'string' &&
+    isDimensionless(left.unit) &&
+    isDimensionless(right.unit)
+  ) {
+    return makeExprResult('string');
+  }
+
+  // lahat ng arithmetic ops ay kailangan numeric operands
+  if (!isNumericOrUnknown(left) || !isNumericOrUnknown(right)) {
+    ctx.recordError(
+      node.line,
+      node.col,
+      `Type mismatch: cannot apply '${op}' to '${formatTypeName(left)}' and '${formatTypeName(right)}'.`
+    );
+    return makeErrorResult();
+  }
+
   // addition, subtraction, at modulo: bawal pagsamahin yung magkaibang unit
   if (op === '+' || op === '-' || op === '%') {
-    if (
-      op === '+' &&
-      left.type === 'string' &&
-      right.type === 'string' &&
-      isDimensionless(left.unit) &&
-      isDimensionless(right.unit)
-    ) {
-      return makeExprResult('string');
-    }
-
     if (!unitsEqual(left.unit, right.unit)) {
       const bothHaveUnits = !isDimensionless(left.unit) && !isDimensionless(right.unit);
       const msg =
