@@ -217,7 +217,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
         </div>
       </div>
 
-      <div className="container-flex main-container">
+      <div className="main-container">
         <CodeEditor
           gutterRef={gutterRef}
           lineCount={lineCount}
@@ -232,36 +232,38 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
           isAnalyzed={isAnalyzed}
           stats={stats}
         />
+        <div className='container-flex'>
+          <div>
+            <TokenBreakdown
+              isAnalyzed={isAnalyzed}
+              lexemes={lexemes}
+              stats={stats}
+              setSelectedFilter={setSelectedFilter}
+              selectedFilter={selectedFilter}
+            />
 
-        <div>
-          <TokenBreakdown
-            isAnalyzed={isAnalyzed}
-            lexemes={lexemes}
-            stats={stats}
-            setSelectedFilter={setSelectedFilter}
-            selectedFilter={selectedFilter}
-          />
+            <ResultsTable
+              isAnalyzed={isAnalyzed}
+              sourceCode={sourceCode}
+              handleAnalyze={handleAnalyze}
+              lexemes={lexemes}
+              filteredLexemes={filteredLexemes}
+              selectedFilter={selectedFilter}
+              getTokenColor={getTokenColor}
+              getTokenCategory={getTokenCategory}
+            />
 
-          <ResultsTable
-            isAnalyzed={isAnalyzed}
-            sourceCode={sourceCode}
-            handleAnalyze={handleAnalyze}
-            lexemes={lexemes}
-            filteredLexemes={filteredLexemes}
-            selectedFilter={selectedFilter}
-            getTokenColor={getTokenColor}
-            getTokenCategory={getTokenCategory}
-          />
-
-          <PlaintextOutput
-            isAnalyzed={isAnalyzed}
-            lexemes={lexemes}
-            filteredLexemes={filteredLexemes}
-            selectedFilter={selectedFilter}
-            handleCopy={handleCopy}
-            copyMessage={copyMessage}
-          />
+            <PlaintextOutput
+              isAnalyzed={isAnalyzed}
+              lexemes={lexemes}
+              filteredLexemes={filteredLexemes}
+              selectedFilter={selectedFilter}
+              handleCopy={handleCopy}
+              copyMessage={copyMessage}
+            />
+          </div>
         </div>
+        
       </div>
     </div>
   );
