@@ -59,7 +59,7 @@ export function haltStatement(body, line, col) {
 }
 
 
-// changes para ma-accomodate sa multiple variable print e.g. print(1, 2, ..., 3)
+// laging array yung arguments ng print para suportado yung print(a, b, ...)
 export function printStatement(args, line, col) {
   return {
     type: 'PrintStatement',
@@ -106,8 +106,7 @@ export function identifier(name, line, col) {
   return { type: 'Identifier', name, line, col };
 }
 
-//naka-add na ung formatted string
-
+// f-string node na may list ng text literals at identifier parts
 export function fstringLiteral(parts, line, col) {
   return { type: 'FStringLiteral', parts, line, col };
 }

@@ -64,6 +64,7 @@ export class SemanticContext {
     return null;
   }
 
+  // idagdag yung semantic error sa list na may 1-based line at col
   recordError(line, col, message) {
     this.errors.push({
       line: line ?? 1,
@@ -163,7 +164,7 @@ export class SemanticContext {
     return false;
   }
 
-  // i-validate na dimensionless number ung weight at nasa [0, 1] kapag statically known yung value
+  // i-validate na dimensionless number yung weight at nasa [0, 1] pag statically known yung value
   checkWeightValue(valRes, line, col, label) {
     if (valRes.hasError) return false;
     if (!isNumericType(valRes.type) || !isDimensionless(valRes.unit)) {

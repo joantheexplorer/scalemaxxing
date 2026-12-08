@@ -24,6 +24,7 @@ const mocks = await import(
   pathToFileURL(resolve(rootDir, 'frontend/src/mocks/mockCompilerData.js')).href
 );
 
+// patakbuhin buong pipeline: lexer -> parser -> semantic analyzer
 function runPipeline(source) {
   const lexemes = analyze(source);
   const parsed = parse(lexemes);
@@ -540,11 +541,54 @@ const TEST_CASES = [
     expectValid: false,
     expectErrorIncludes: 'Cyclic dependency',
   },
+  {
+    name: 'Negative .weight assignment (l.weight = -0.5) fails semantic bounds check',
+    source: 'dim l = 5 [m]\nl.weight = -0.5',
+    expectValid: false,
+    expectErrorIncludes: "Weight for 'l' must be between 0 and 1, got -0.5",
+  },
+  {
+    name: 'Negative weight declaration (weight l = -0.5) fails the same semantic bounds check',
+    source: 'dim l = 5 [m]\nweight l = -0.5',
+    expectValid: false,
+    expectErrorIncludes: "Weight for 'l' must be between 0 and 1, got -0.5",
+  },
+  {
+    name: 'Signed weight above 1 (weight l = +1.5) fails semantic bounds check',
+    source: 'dim l = 5 [m]\nweight l = +1.5',
+    expectValid: false,
+    expectErrorIncludes: "Weight for 'l' must be between 0 and 1, got 1.5",
+  },
+  {
+    name: 'Float stop argument in range(1.2) fails int-only check',
+    source: 'for i in range(1.2):\n    print(i)',
+    expectValid: false,
+    expectErrorIncludes: "'range()' arguments must be 'int', got 'float'",
+  },
+  {
+    name: 'Float stop argument in range(1, 5.5) fails int-only check',
+    source: 'for i in range(1, 5.5):\n    print(i)',
+    expectValid: false,
+    expectErrorIncludes: "'range()' arguments must be 'int', got 'float'",
+  },
+  {
+    name: 'Float step argument in range(1, 5, 0.5) fails int-only check',
+    source: 'pure r = range(1, 5, 0.5)',
+    expectValid: false,
+    expectErrorIncludes: "'range()' arguments must be 'int', got 'float'",
+  },
+  {
+    name: 'Non-int string or bool argument in range() fails int-only check',
+    source: 'pure r = range(True)',
+    expectValid: false,
+    expectErrorIncludes: "'range()' arguments must be 'int', got 'bool'",
+  },
 ];
 
 let passed = 0;
 let failed = 0;
 
+// helper runner na nagbibilang ng pass at fail bawat test case
 function runTest(name, fn) {
   try {
     fn();

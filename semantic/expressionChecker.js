@@ -39,6 +39,7 @@ function isNumericOrUnknown(res) {
   return !res.isNone && (isNumericType(res.type) || res.type === 'unknown');
 }
 
+// gawing 'none' yung display name kapag None literal
 export function formatTypeName(res) {
   return res.isNone ? 'none' : res.type;
 }
@@ -270,6 +271,7 @@ function evaluateMember(ctx, node) {
   return makeErrorResult('unknown');
 }
 
+// i-evaluate muna parehong operand bago ipasa sa shared binary op checker
 function evaluateBinary(ctx, node) {
   const left = evaluateExpression(ctx, node.left);
   const right = evaluateExpression(ctx, node.right);
@@ -430,7 +432,7 @@ function evaluateCall(ctx, node) {
     return makeExprResult('unknown', emptyUnit(), { hasError: argRes.hasError });
   }
 
-  // first-class range() type: 1 hanggang 3 numeric at dimensionless arguments, iterable sa for
+  // i-check kung 1 hanggang 3 dimensionless int lahat ng args sa range()
   if (calleeName === 'range') {
     if (args.length < 1 || args.length > 3) {
       ctx.recordError(
@@ -447,18 +449,18 @@ function evaluateCall(ctx, node) {
         hasError = true;
         continue;
       }
-      if (!isNumericOrUnknown(argRes)) {
-        ctx.recordError(
-          arg.line ?? node.line,
-          arg.col ?? node.col,
-          `Type mismatch: argument to 'range()' must be numeric, got '${formatTypeName(argRes)}'.`
-        );
-        hasError = true;
-      } else if (!isDimensionless(argRes.unit)) {
+      if (!isDimensionless(argRes.unit)) {
         ctx.recordError(
           arg.line ?? node.line,
           arg.col ?? node.col,
           `Argument to 'range()' must be dimensionless, got '${formatUnitLabel(argRes.unit)}'.`
+        );
+        hasError = true;
+      } else if (argRes.isNone || (argRes.type !== 'int' && argRes.type !== 'unknown')) {
+        ctx.recordError(
+          arg.line ?? node.line,
+          arg.col ?? node.col,
+          `Type mismatch: 'range()' arguments must be 'int', got '${formatTypeName(argRes)}'.`
         );
         hasError = true;
       }
