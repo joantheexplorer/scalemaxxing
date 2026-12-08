@@ -9,6 +9,7 @@ import CodeEditor from './CodeEditor';
 import TokenBreakdown from './tokenBreakdown';
 import ResultsTable from './resultsTable';
 import PlaintextOutput from './plaintextOutput';
+import OutputBox  from './OutputBox';
 
 import { MdDarkMode, MdOutlineLightMode } from 'react-icons/md';
 import logo from '../assets/logo.svg';
@@ -197,6 +198,12 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     return sourceCode.split('\n').length;
   }, [sourceCode]);
 
+  const labelStyle = {
+    fontWeight: "bold",
+    fontSize: "1.1rem",
+    marginBlockEnd: "0.5rem"
+  };
+
   return (
     <div style={styles.page} className="lexer-page">
       <div className="container-flex header-group">
@@ -233,7 +240,10 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
           stats={stats}
         />
         <div className='container-flex'>
-          <div>
+
+          {/* LEFT SECTION */}
+          <section>
+            <h3 style={labelStyle}>Lexical Analysis</h3>
             <TokenBreakdown
               isAnalyzed={isAnalyzed}
               lexemes={lexemes}
@@ -261,9 +271,24 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
               handleCopy={handleCopy}
               copyMessage={copyMessage}
             />
-          </div>
+          </section>
+
+          {/* RIGHT SECTION */}
+          <section className='flex flex-col gap-8'>
+            {/* SYNTAX ANALYSIS */}
+            <div>
+              <h3 style={labelStyle}>Syntax Analysis</h3>
+              <OutputBox></OutputBox>
+            </div>
+
+            {/* SEMANTIC ANALYSIS */}
+            <div>
+              <h3 style={labelStyle}>Semantic Analysis</h3>
+              <OutputBox></OutputBox>
+            </div>
+          </section>
         </div>
-        
+
       </div>
     </div>
   );
