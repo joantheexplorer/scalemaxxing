@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import SyntaxAnalysis from './syntax/SyntaxAnalysis';
+import SemanticAnalysis from './syntax/SemanticAnalysis';
 
-export default function OutputBox({ syntaxResult, isAnalyzed }) {
+export default function OutputBox({ syntaxResult, isAnalyzed, semanticResult }) {
     const [activeTab, setActiveTab] = useState('syntax');
 
     const tabClass = (tab) =>
@@ -12,7 +13,7 @@ export default function OutputBox({ syntaxResult, isAnalyzed }) {
 			}`;
 
     return (
-			<div className="w-full rounded-lg bg-(--tb-bgclr-accent) overflow-hidden">
+			<div className="w-full rounded-lg bg-(--tb-bgclr-accent) overflow-auto scrollbar-none">
 
 				{/* Main Analyzer Tabs */}
 				<div className="flex! border-b! border-b-white/10!  px-3!">
@@ -32,7 +33,7 @@ export default function OutputBox({ syntaxResult, isAnalyzed }) {
 				</div>
 
 				{/* Analyzer Content */}
-				<div className="p-4! min-h-60!">
+				<div className="p-4! max-h-115! overflow-auto scrollbar-none">
 
 					{activeTab === 'syntax' && (
 						<SyntaxAnalysis
@@ -42,14 +43,11 @@ export default function OutputBox({ syntaxResult, isAnalyzed }) {
 					)}
 
 					{activeTab === 'semantic' && (
-						<div className="flex flex-col items-center justify-center min-h-48 text-center!">
-							<p className="font-semibold! text-gray-[--font-clr]!">
-								Semantic Analysis
-							</p>
-							<p className="text-sm! text-gray-500! mt-2!">
-								Semantic analyzer output will appear here.
-							</p>
-						</div>
+						<SemanticAnalysis
+							semantics={semanticResult}
+							syntaxResult={syntaxResult}
+							isAnalyzed={isAnalyzed}
+						/>
 					)}
 
 				</div>
