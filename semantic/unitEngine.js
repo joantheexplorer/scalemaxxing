@@ -1,16 +1,19 @@
+// bakanteng unit map para sa mga dimensionless / pure values
 export function emptyUnit() {
   return {};
 }
 
+// shallow copy ng unit map para di mabago yung original symbol entry
 export function cloneUnit(unitMap) {
   return { ...unitMap };
 }
 
+// check kung walang physical dimensions yung unit map
 export function isDimensionless(unitMap) {
   return !unitMap || Object.keys(unitMap).length === 0;
 }
 
-// pagsamahin yung dalawang unit map; sign = 1 pag multiply, -1 pag divide at tanggalin pag nag-0
+// pagsamahin dalawang unit map (sign = 1 pag multiply, -1 pag divide; delete pag nag-0)
 function combineUnits(a, b, sign) {
   const result = { ...(a || {}) };
   for (const [base, exp] of Object.entries(b || {})) {
@@ -24,6 +27,7 @@ function combineUnits(a, b, sign) {
   return result;
 }
 
+// unit multiplication at division helpers
 export function multiplyUnits(a, b) {
   return combineUnits(a, b, 1);
 }
@@ -32,6 +36,7 @@ export function divideUnits(a, b) {
   return combineUnits(a, b, -1);
 }
 
+// i-scale lahat ng base unit exponents kapag ni-raise sa integer power
 export function powerUnit(unitMap, exponent) {
   if (exponent === 0 || isDimensionless(unitMap)) {
     return emptyUnit();
@@ -43,6 +48,7 @@ export function powerUnit(unitMap, exponent) {
   return result;
 }
 
+// check kung parehong-pareho yung base units at exponents ng dalawang unit map
 export function unitsEqual(a, b) {
   const keysA = Object.keys(a || {});
   const keysB = Object.keys(b || {});
@@ -53,7 +59,7 @@ export function unitsEqual(a, b) {
   return true;
 }
 
-// gawing readable string yung unit map (e.g. kg*m/s^2) o null pag dimensionless
+// gawing readable unit string (e.g. kg*m/s^2, 1/s) o null pag dimensionless
 export function formatUnit(unitMap) {
   if (isDimensionless(unitMap)) return null;
 
@@ -76,12 +82,13 @@ export function formatUnit(unitMap) {
   return `${numStr}/${denStr}`;
 }
 
+// format ng unit na may brackets para sa error messages
 export function formatUnitLabel(unitMap) {
   const formatted = formatUnit(unitMap);
   return formatted ? `[${formatted}]` : 'dimensionless';
 }
 
-// palitan ng base units kung custom unit tulad ng Velocity -> m/s
+// palitan ng canonical base units kapag custom unit tulad ng Velocity -> m/s
 function resolveUnitAtom(name, unitRegistry) {
   if (name === 'pure') return emptyUnit();
   if (unitRegistry && unitRegistry.has(name)) {
@@ -90,7 +97,7 @@ function resolveUnitAtom(name, unitRegistry) {
   return { [name]: 1 };
 }
 
-// kunin lahat ng unit identifier names sa loob ng unit expression ast (pang-check ng self-ref)
+// kunin lahat ng unit identifiers sa ast para mahuli yung circular custom units
 export function collectUnitIdentifiers(node, out = new Set()) {
   if (!node || typeof node !== 'object') return out;
   if (node.type === 'Identifier') {
@@ -102,7 +109,7 @@ export function collectUnitIdentifiers(node, out = new Set()) {
   return out;
 }
 
-// i-evaluate yung ast ng unit expression (m/s, kg*m/(s*s), s^2) papuntang canonical unit map
+// i-evaluate yung unit expression ast (kasama negative/positive exponents tulad ng s^-1) sa unit map
 export function evaluateUnitAst(node, unitRegistry) {
   if (!node) return emptyUnit();
   if (node.type === 'Identifier') {
@@ -113,19 +120,24 @@ export function evaluateUnitAst(node, unitRegistry) {
     if (node.operator === '*') return multiplyUnits(left, evaluateUnitAst(node.right, unitRegistry));
     if (node.operator === '/') return divideUnits(left, evaluateUnitAst(node.right, unitRegistry));
     if (node.operator === '^' || node.operator === '**') {
-      const exp = node.right?.type === 'Literal' ? Number(node.right.value) : 1;
+      let exp = 1;
+      if (node.right?.type === 'Literal') {
+        exp = Number(node.right.value);
+      } else if (node.right?.type === 'UnaryExpression' && node.right.argument?.type === 'Literal') {
+        exp = (node.right.operator === '-' ? -1 : 1) * Number(node.right.argument.value);
+      }
       return powerUnit(left, exp);
     }
   }
   return emptyUnit();
 }
 
-// string yung binibigay ng parser sa DimDeclaration.unit kaya kailangan i-parse pabalik sa unit map
+// i-parse yung unit string galing DimDeclaration.unit kasama ang signed exponents tulad ng s^-1 o s^+2
 export function parseUnitString(unitStr, unitRegistry) {
   if (!unitStr || typeof unitStr !== 'string') return emptyUnit();
 
   const tokens = [];
-  for (const [tok] of unitStr.matchAll(/\*\*|[*/()^-]|\d+|[A-Za-z_]\w*/g)) {
+  for (const [tok] of unitStr.matchAll(/\*\*|[*/()^+-]|\d+|[A-Za-z_]\w*/g)) {
     if (tok === '**' || tok === '^') tokens.push({ kind: 'POW', value: tok });
     else if (tok[0] >= '0' && tok[0] <= '9') tokens.push({ kind: 'INT', value: Number(tok) });
     else if (/[A-Za-z_]/.test(tok[0])) tokens.push({ kind: 'ID', value: tok });
@@ -136,6 +148,7 @@ export function parseUnitString(unitStr, unitRegistry) {
   const peek = () => tokens[pos] || null;
   const advance = () => tokens[pos++] || null;
 
+  // i-combine yung * at / terms left-to-right
   function parseExpr() {
     let left = parseTerm();
     while (peek() && (peek().kind === '*' || peek().kind === '/')) {
@@ -146,6 +159,7 @@ export function parseUnitString(unitStr, unitRegistry) {
     return left;
   }
 
+  // i-parse yung unit atom o parenthesized group at optional signed exponent
   function parseTerm() {
     let base = emptyUnit();
     if (peek()?.kind === '(') {
@@ -161,9 +175,8 @@ export function parseUnitString(unitStr, unitRegistry) {
     if (peek()?.kind === 'POW') {
       advance();
       let sign = 1;
-      if (peek()?.kind === '-') {
-        sign = -1;
-        advance();
+      if (peek()?.kind === '-' || peek()?.kind === '+') {
+        if (advance().kind === '-') sign = -1;
       }
       if (peek()?.kind === 'INT') {
         return powerUnit(base, sign * advance().value);

@@ -17,8 +17,7 @@ import {
   formatTypeName,
 } from './expressionChecker.js';
 
-const WEIGHTABLE_KINDS = new Set(['dim', 'bind', 'flow']);
-
+// patakbuhin yung block statements sa loob ng bagong child scope
 export function visitBlock(ctx, stmts) {
   if (!Array.isArray(stmts)) return;
   ctx.enterScope();
@@ -28,6 +27,7 @@ export function visitBlock(ctx, stmts) {
   ctx.exitScope();
 }
 
+// i-dispatch bawat statement node papunta sa tamang semantic handler
 export function visitStatement(ctx, node) {
   if (!node || typeof node !== 'object') return;
 
@@ -101,6 +101,7 @@ function visitUnitDeclaration(ctx, node) {
   }
 }
 
+// handle ng dim declarations: uninitialized annotation, explicit unit match, o inferred unit
 function visitDimDeclaration(ctx, node) {
   const declaredUnit =
     typeof node.unit === 'string' && node.unit.length > 0
@@ -113,7 +114,7 @@ function visitDimDeclaration(ctx, node) {
     return;
   }
 
-  // evaluate muna node.value para di mawala yung unit ng negative quantities tulad ng dim x = -10 [m]
+  // evaluate muna node.value para ma-preserve yung type at unit ng negative quantities
   const valRes = evaluateExpression(ctx, node.value);
   if (valRes.hasError) {
     ctx.declare(node.name, 'unknown', declaredUnit || emptyUnit(), 'dim', node.line, node.col, false);
@@ -123,6 +124,7 @@ function visitDimDeclaration(ctx, node) {
   let resolvedUnit = valRes.unit;
   let unitMismatch = false;
 
+  // kapag may explicit [unit], i-check kung tugma o dimensionless numeric literal na mag-aadopt
   if (declaredUnit !== null) {
     if (!isDimensionless(valRes.unit)) {
       if (!unitsEqual(declaredUnit, valRes.unit)) {
@@ -150,6 +152,7 @@ function visitDimDeclaration(ctx, node) {
   ctx.declare(node.name, valRes.type, resolvedUnit, 'dim', node.line, node.col, !unitMismatch);
 }
 
+// pure declaration: bawal magkaroon ng physical unit
 function visitPureDeclaration(ctx, node) {
   const valRes = node.value ? evaluateExpression(ctx, node.value) : makeExprResult();
   let hasUnitError = false;
@@ -166,31 +169,7 @@ function visitPureDeclaration(ctx, node) {
   ctx.declare(node.name, valRes.type, emptyUnit(), 'pure', node.line, node.col, !valRes.hasError && !hasUnitError);
 }
 
-// pwede lang mag-weight sa dim/bind/flow, bawal sa unit/pure/duplicate weight
-function requireWeightableTarget(ctx, sym, name, node, isDeclaration = false) {
-  if (!sym) return false;
-  if (WEIGHTABLE_KINDS.has(sym.kind)) return true;
-
-  if (sym.kind === 'unit') {
-    ctx.recordError(node.line, node.col, `Cannot assign weight to unit definition '${name}'.`);
-    return false;
-  }
-  if (isDeclaration && sym.kind === 'weight' && ctx.currentScope().get(name) === sym) {
-    ctx.recordError(
-      node.line,
-      node.col,
-      `Duplicate declaration of '${name}' (already declared on line ${sym.line}).`
-    );
-    return false;
-  }
-  ctx.recordError(
-    node.line,
-    node.col,
-    `Cannot assign weight to ${sym.kind} variable '${name}'; target must be a dimensional or reactive variable.`
-  );
-  return false;
-}
-
+// weight declaration: pwede mag-declare ng bagong weight o mag-attach sa existing dim/bind/flow
 function visitWeightDeclaration(ctx, node) {
   const valRes = node.value ? evaluateExpression(ctx, node.value) : makeExprResult();
   const valueOk = ctx.checkWeightValue(
@@ -202,20 +181,17 @@ function visitWeightDeclaration(ctx, node) {
 
   const existing = ctx.lookup(node.name);
   if (existing) {
-    requireWeightableTarget(ctx, existing, node.name, node, true);
+    ctx.checkWeightTarget(existing, node.name, node.line, node.col, 'declare');
     return;
   }
 
   ctx.declare(node.name, valRes.type, emptyUnit(), 'weight', node.line, node.col, !valRes.hasError && valueOk);
 }
 
+// <id>.weight = <expr>: check weightable target at dimensionless [0, 1] rhs expression
 function visitWeightAssignment(ctx, node) {
   const target = ctx.lookup(node.target);
-  if (!target) {
-    ctx.recordError(node.line, node.col, `Undeclared identifier '${node.target}'.`);
-  } else {
-    requireWeightableTarget(ctx, target, node.target, node, false);
-  }
+  ctx.checkWeightTarget(target, node.target, node.line, node.col, 'assign');
 
   if (node.value) {
     const valRes = evaluateExpression(ctx, node.value);
@@ -228,7 +204,7 @@ function visitWeightAssignment(ctx, node) {
   }
 }
 
-// bind (<=>) at flow (=>): scope-safe cycle check at unit consistency
+// bind (<=>) at flow (=>): scope-safe cycle check, target kind, at unit consistency
 function visitLinkStatement(ctx, node) {
   const kind = node.type === 'FlowStatement' ? 'flow' : 'bind';
   const exprRes = node.expression ? evaluateExpression(ctx, node.expression) : makeExprResult();
@@ -285,6 +261,7 @@ function visitLinkStatement(ctx, node) {
   }
 }
 
+// evaluate lahat ng arguments ng print(...) (suportado rin ang legacy single node.argument)
 function visitPrintStatement(ctx, node) {
   const args = Array.isArray(node.arguments)
     ? node.arguments
@@ -296,6 +273,7 @@ function visitPrintStatement(ctx, node) {
   }
 }
 
+// assignment at compound assignment: mutability guard, shared binary op check, at unit invariance
 function visitAssignmentStatement(ctx, node) {
   // hindi string ang node.target pag member assignment (e.g. obj.x = 5 o d.weight += 0.1)
   if (typeof node.target !== 'string') {
@@ -340,6 +318,7 @@ function visitAssignmentStatement(ctx, node) {
   }
 }
 
+// if / elif / else: sariling block scope bawat branch
 function visitIfStatement(ctx, node) {
   if (node.condition) evaluateExpression(ctx, node.condition);
   visitBlock(ctx, node.consequent);
@@ -354,17 +333,12 @@ function visitIfStatement(ctx, node) {
   if (node.alternate) visitBlock(ctx, node.alternate);
 }
 
-// range(), string, o unknown lang ang iterable sa for loop
+// range, string, o unknown lang ang iterable sa for loop (kasama yung variable na may type 'range')
 function visitForStatement(ctx, node) {
   let loopType = 'unknown';
   if (node.iterable) {
     const iterRes = evaluateExpression(ctx, node.iterable);
-    const isRangeCall =
-      node.iterable.type === 'CallExpression' &&
-      node.iterable.callee?.type === 'Identifier' &&
-      node.iterable.callee.name === 'range';
-
-    if (isRangeCall) {
+    if (iterRes.type === 'range') {
       loopType = 'int';
     } else if (!iterRes.hasError) {
       if (!isDimensionless(iterRes.unit)) {
@@ -385,7 +359,7 @@ function visitForStatement(ctx, node) {
     }
   }
 
-  // gawa ng sariling scope para sa loop var at body ng for loop
+  // sariling scope para sa loop var at body ng for loop
   ctx.enterScope();
   if (node.variable) {
     ctx.declare(node.variable, loopType, emptyUnit(), 'pure', node.line, node.col);

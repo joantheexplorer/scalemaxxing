@@ -5,10 +5,15 @@ import {
   formatUnit,
 } from './unitEngine.js';
 
+const WEIGHTABLE_KINDS = new Set(['dim', 'bind', 'flow']);
+const READABLE_WEIGHT_KINDS = new Set(['dim', 'bind', 'flow', 'weight']);
+
+// check kung numeric primitive (int o float)
 export function isNumericType(type) {
   return type === 'int' || type === 'float';
 }
 
+// standard return shape ng expression evaluation
 export function makeExprResult(type = 'unknown', unit = emptyUnit(), extra = {}) {
   return {
     type,
@@ -24,6 +29,7 @@ export function makeErrorResult(type = 'unknown') {
   return makeExprResult(type, emptyUnit(), { hasError: true });
 }
 
+// shared semantic state: scopes, custom units, link dependency graph, symbol table, at errors
 export class SemanticContext {
   constructor() {
     this.scopes = [new Map()];
@@ -33,6 +39,7 @@ export class SemanticContext {
     this.errors = [];
   }
 
+  // scope stack management
   currentScope() {
     return this.scopes[this.scopes.length - 1];
   }
@@ -47,6 +54,7 @@ export class SemanticContext {
     }
   }
 
+  // hanapin yung symbol mula pinakaloob na scope palabas hanggang global
   lookup(name) {
     for (let i = this.scopes.length - 1; i >= 0; i--) {
       if (this.scopes[i].has(name)) {
@@ -64,6 +72,7 @@ export class SemanticContext {
     });
   }
 
+  // mag-register ng bagong symbol sa current scope at optional output sa symbolTable
   declare(name, type, unitMap, kind, line, col, addToTable = true) {
     const scope = this.currentScope();
     if (scope.has(name)) {
@@ -123,6 +132,38 @@ export class SemanticContext {
     return sym;
   }
 
+  // i-check kung weightable yung target (dim, bind, flow; kasama weight kapag read mode)
+  checkWeightTarget(sym, name, line, col, mode = 'assign') {
+    if (!sym) {
+      this.recordError(line, col, `Undeclared identifier '${name}'.`);
+      return false;
+    }
+
+    const allowed = mode === 'read' ? READABLE_WEIGHT_KINDS : WEIGHTABLE_KINDS;
+    if (allowed.has(sym.kind)) return true;
+
+    const verb = mode === 'read' ? "read '.weight' of" : 'assign weight to';
+    if (sym.kind === 'unit') {
+      this.recordError(line, col, `Cannot ${verb} unit definition '${name}'.`);
+      return false;
+    }
+    if (mode === 'declare' && sym.kind === 'weight' && this.currentScope().get(name) === sym) {
+      this.recordError(
+        line,
+        col,
+        `Duplicate declaration of '${name}' (already declared on line ${sym.line}).`
+      );
+      return false;
+    }
+    this.recordError(
+      line,
+      col,
+      `Cannot ${verb} ${sym.kind} variable '${name}'; target must be a dimensional or reactive variable.`
+    );
+    return false;
+  }
+
+  // i-validate na dimensionless number ung weight at nasa [0, 1] kapag statically known yung value
   checkWeightValue(valRes, line, col, label) {
     if (valRes.hasError) return false;
     if (!isNumericType(valRes.type) || !isDimensionless(valRes.unit)) {
@@ -169,6 +210,7 @@ export class SemanticContext {
     return null;
   }
 
+  // i-record yung directed dependency edges ng target symbol sa link graph
   registerLinkDeps(targetSym, depSymbols) {
     if (!targetSym) return;
     const existing = this.linkDeps.get(targetSym) || new Set();

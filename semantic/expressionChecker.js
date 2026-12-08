@@ -14,7 +14,6 @@ import { isNumericType, makeExprResult, makeErrorResult } from './symbolTable.js
 const ORDERING_OPS = new Set(['<', '>', '<=', '>=']);
 const EQUALITY_OPS = new Set(['==', '!=']);
 const BUILTIN_FUNCTIONS = new Set(['snap', 'emit', 'range', 'print', 'input', 'int', 'float', 'string', 'bool']);
-const READABLE_WEIGHT_KINDS = new Set(['dim', 'bind', 'flow', 'weight']);
 
 // check kung raw number o input() lang yung node para pwede mag-adopt ng explicit dim unit
 export function isDimensionlessNumericLiteral(node) {
@@ -28,6 +27,7 @@ export function isDimensionlessNumericLiteral(node) {
   return node.type === 'InputExpression';
 }
 
+// i-promote sa float kapag float ang kahit isang numeric operand
 function promoteNumericType(leftType, rightType) {
   if (leftType === 'float' || rightType === 'float') return 'float';
   if (leftType === 'int' || rightType === 'int') return 'int';
@@ -58,7 +58,7 @@ function areRelationallyCompatible(op, left, right) {
   );
 }
 
-// kunin lahat ng live variable references sa rhs expression ng bind/flow (skip snap() dahil static copy yun)
+// kunin lahat ng live variable references sa rhs ng bind/flow (skip snap() dahil static copy yun)
 export function collectReferencedIdentifiers(node, out = new Set()) {
   if (!node || typeof node !== 'object') return out;
   switch (node.type) {
@@ -104,6 +104,7 @@ export function collectReferencedIdentifiers(node, out = new Set()) {
   return out;
 }
 
+// main expression evaluator na nagbabalik ng static type, unit map, at constValue
 export function evaluateExpression(ctx, node) {
   if (!node || typeof node !== 'object') {
     return makeExprResult();
@@ -119,6 +120,7 @@ export function evaluateExpression(ctx, node) {
       });
     }
 
+    // i-validate lahat ng {id} placeholders sa loob ng f-string at ibalik na string
     case 'FStringLiteral': {
       let hasError = false;
       if (Array.isArray(node.parts)) {
@@ -143,6 +145,7 @@ export function evaluateExpression(ctx, node) {
       return makeExprResult(sym.type, cloneUnit(sym.unitMap));
     }
 
+    // numeric o input() value na may nakakabit na physical unit annotation
     case 'Quantity': {
       const valRes = evaluateExpression(ctx, node.value);
       const unitMap = evaluateUnitAst(node.unit, ctx.unitRegistry);
@@ -155,7 +158,7 @@ export function evaluateExpression(ctx, node) {
     case 'InputExpression':
       return makeExprResult(node.castType || 'string');
 
-    // unwrap ng unary +/- para di mawala yung unit ng negative quantities tulad ng -10 [m]
+    // unwrap unary +/- para di mawala yung unit ng negative quantities tulad ng -10 [m]
     case 'UnaryExpression': {
       const argRes = evaluateExpression(ctx, node.argument);
       if (argRes.hasError) return makeErrorResult();
@@ -179,23 +182,29 @@ export function evaluateExpression(ctx, node) {
       return makeExprResult('bool');
     }
 
-    // prefix/postfix ++ at --: bawal sa non-mutable (unit/flow), non-numeric, at dimensional dim vars
+    // prefix/postfix ++ at --: mutable scalar identifier lang, bawal member/unit/flow/dim
     case 'UpdateExpression': {
-      let argRes;
-      if (node.argument?.type === 'Identifier') {
-        const sym = ctx.requireMutableTarget(
-          node.argument.name,
-          node.line,
-          node.col,
-          `apply '${node.operator}' to`
-        );
-        if (!sym) return makeErrorResult();
-        argRes = makeExprResult(sym.type, cloneUnit(sym.unitMap));
-      } else {
-        argRes = evaluateExpression(ctx, node.argument);
-        if (argRes.hasError) return makeErrorResult();
+      if (node.argument?.type !== 'Identifier') {
+        const argRes = evaluateExpression(ctx, node.argument);
+        if (!argRes.hasError) {
+          const targetDesc =
+            node.argument?.type === 'MemberExpression'
+              ? `member property '.${node.argument.property}'`
+              : 'non-variable expression';
+          ctx.recordError(node.line, node.col, `Cannot apply '${node.operator}' to ${targetDesc}.`);
+        }
+        return makeErrorResult();
       }
 
+      const sym = ctx.requireMutableTarget(
+        node.argument.name,
+        node.line,
+        node.col,
+        `apply '${node.operator}' to`
+      );
+      if (!sym) return makeErrorResult();
+
+      const argRes = makeExprResult(sym.type, cloneUnit(sym.unitMap));
       if (!isNumericOrUnknown(argRes)) {
         ctx.recordError(
           node.line,
@@ -212,7 +221,7 @@ export function evaluateExpression(ctx, node) {
         );
         return makeErrorResult();
       }
-      return makeExprResult(argRes.type, cloneUnit(argRes.unit));
+      return argRes;
     }
 
     case 'BinaryExpression':
@@ -229,32 +238,19 @@ export function evaluateExpression(ctx, node) {
   }
 }
 
-// .weight lang ang valid property at dapat dim/bind/flow/weight yung object
+// .weight lang ang valid property at dapat weightable yung object via shared checkWeightTarget
 function evaluateMember(ctx, node) {
   if (node.property === 'weight') {
     if (node.object?.type === 'Identifier') {
       const sym = ctx.lookup(node.object.name);
-      if (!sym) {
-        ctx.recordError(
-          node.object.line ?? node.line,
-          node.object.col ?? node.col,
-          `Undeclared identifier '${node.object.name}'.`
-        );
-        return makeErrorResult('float');
-      }
-      if (sym.kind === 'unit') {
-        ctx.recordError(node.line, node.col, `Cannot read '.weight' of unit definition '${node.object.name}'.`);
-        return makeErrorResult('float');
-      }
-      if (!READABLE_WEIGHT_KINDS.has(sym.kind)) {
-        ctx.recordError(
-          node.line,
-          node.col,
-          `Cannot read '.weight' of ${sym.kind} variable '${node.object.name}'; target must be a dimensional or reactive variable.`
-        );
-        return makeErrorResult('float');
-      }
-      return makeExprResult('float', emptyUnit());
+      const ok = ctx.checkWeightTarget(
+        sym,
+        node.object.name,
+        sym ? node.line : (node.object.line ?? node.line),
+        sym ? node.col : (node.object.col ?? node.col),
+        'read'
+      );
+      return ok ? makeExprResult('float', emptyUnit()) : makeErrorResult('float');
     }
 
     const objRes = evaluateExpression(ctx, node.object);
@@ -266,6 +262,7 @@ function evaluateMember(ctx, node) {
     return makeExprResult('float', emptyUnit());
   }
 
+  // i-evaluate muna yung object para mahuli kung undeclared bago mag-report ng unknown property
   const objRes = evaluateExpression(ctx, node.object);
   if (!objRes.hasError) {
     ctx.recordError(node.line, node.col, `Unknown property '.${node.property}'.`);
@@ -288,6 +285,7 @@ export function evaluateBinaryOp(ctx, op, left, right, node) {
     return makeExprResult('bool');
   }
 
+  // relational comparisons: check muna primitive compatibility tapos unit equality
   if (ORDERING_OPS.has(op) || EQUALITY_OPS.has(op)) {
     if (!areRelationallyCompatible(op, left, right)) {
       ctx.recordError(
@@ -321,6 +319,7 @@ export function evaluateBinaryOp(ctx, op, left, right, node) {
     return makeExprResult('string');
   }
 
+  // lahat ng arithmetic ops ay kailangan numeric operands (reject string, bool, range, none)
   if (!isNumericOrUnknown(left) || !isNumericOrUnknown(right)) {
     ctx.recordError(
       node.line,
@@ -330,6 +329,7 @@ export function evaluateBinaryOp(ctx, op, left, right, node) {
     return makeErrorResult();
   }
 
+  // addition, subtraction, at modulo: kailangan eksaktong pareho yung unit ng dalawang side
   if (op === '+' || op === '-' || op === '%') {
     if (!unitsEqual(left.unit, right.unit)) {
       const bothHaveUnits = !isDimensionless(left.unit) && !isDimensionless(right.unit);
@@ -352,6 +352,7 @@ export function evaluateBinaryOp(ctx, op, left, right, node) {
     });
   }
 
+  // multiplication: pagsamahin yung base units (nagka-cancel pag opposite sign tulad ng s * s^-1)
   if (op === '*') {
     return makeExprResult(
       promoteNumericType(left.type, right.type),
@@ -375,6 +376,7 @@ export function evaluateBinaryOp(ctx, op, left, right, node) {
     );
   }
 
+  // exponentiation: dapat dimensionless yung exponent at constant int pag dimensional yung base
   if (op === '**' || op === '^') {
     if (!isDimensionless(right.unit)) {
       ctx.recordError(
@@ -391,7 +393,6 @@ export function evaluateBinaryOp(ctx, op, left, right, node) {
       });
     }
 
-    // kailangan constant int yung exponent pag may unit para ma-compute yung bagong power (e.g. m^3)
     if (right.constValue === null || !Number.isInteger(right.constValue)) {
       ctx.recordError(
         node.line,
@@ -411,6 +412,7 @@ export function evaluateBinaryOp(ctx, op, left, right, node) {
   return makeExprResult();
 }
 
+// evaluate ng built-in calls (snap, emit, range) at user function calls
 function evaluateCall(ctx, node) {
   const args = Array.isArray(node.arguments) ? node.arguments : [];
   const calleeName = node.callee?.type === 'Identifier' ? node.callee.name : null;
@@ -428,7 +430,7 @@ function evaluateCall(ctx, node) {
     return makeExprResult('unknown', emptyUnit(), { hasError: argRes.hasError });
   }
 
-  // range() tumatanggap ng 1 hanggang 3 numeric at dimensionless arguments
+  // first-class range() type: 1 hanggang 3 numeric at dimensionless arguments, iterable sa for
   if (calleeName === 'range') {
     if (args.length < 1 || args.length > 3) {
       ctx.recordError(
@@ -436,7 +438,7 @@ function evaluateCall(ctx, node) {
         node.col,
         `'range()' expects between 1 and 3 arguments, got ${args.length}.`
       );
-      return makeErrorResult('int');
+      return makeErrorResult('range');
     }
     let hasError = false;
     for (const arg of args) {
@@ -461,9 +463,10 @@ function evaluateCall(ctx, node) {
         hasError = true;
       }
     }
-    return makeExprResult('int', emptyUnit(), { hasError });
+    return makeExprResult('range', emptyUnit(), { hasError });
   }
 
+  // generic call: check kung declared yung callee tapos i-evaluate lahat ng arguments
   let hasError = false;
   if (calleeName && !BUILTIN_FUNCTIONS.has(calleeName)) {
     if (!ctx.lookup(calleeName)) {
