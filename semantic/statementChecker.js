@@ -180,6 +180,7 @@ function visitWeightDeclaration(ctx, node) {
   );
 
   const existing = ctx.lookup(node.name);
+  // kapag declared na yung target, i-check kung pwede lagyan ng weight
   if (existing) {
     ctx.checkWeightTarget(existing, node.name, node.line, node.col, 'declare');
     return;
@@ -215,6 +216,7 @@ function visitLinkStatement(ctx, node) {
   }
   const existing = ctx.lookup(node.target);
 
+  // kapag declared na yung target, i-check kung unit, cyclic dependency, o may unit mismatch
   if (existing) {
     if (existing.kind === 'unit') {
       ctx.recordError(node.line, node.col, `Cannot apply '${node.operator}' to unit definition '${node.target}'.`);
@@ -303,6 +305,7 @@ function visitAssignmentStatement(ctx, node) {
     if (result.hasError) return;
   }
 
+  // siguraduhin na di nabago yung physical unit ng target pagkatapos ng assignment
   if (target.kind === 'pure' && !isDimensionless(result.unit)) {
     ctx.recordError(
       node.line,
