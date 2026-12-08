@@ -1,11 +1,9 @@
-/**
- * AST node constructors matching docs/COMPILER_CONTRACT.md.
- */
-
+// root program node ng ast
 export function program(body) {
   return { type: 'Program', body };
 }
 
+// mga declaration nodes (unit, dim, pure, weight)
 export function unitDeclaration(name, expression, line, col) {
   return { type: 'UnitDeclaration', name, expression, line, col };
 }
@@ -22,6 +20,7 @@ export function weightDeclaration(name, value, line, col) {
   return { type: 'WeightDeclaration', name, value, line, col };
 }
 
+// assignment at reactive link statements (weight, =, =>, <=>)
 export function weightAssignment(target, value, line, col) {
   return { type: 'WeightAssignment', target, value, line, col };
 }
@@ -38,16 +37,9 @@ export function bindStatement(target, operator, expression, line, col) {
   return { type: 'BindStatement', target, operator, expression, line, col };
 }
 
+// control flow, halt, print, at expression statements
 export function ifStatement(condition, consequent, elifBranches, alternate, line, col) {
-  return {
-    type: 'IfStatement',
-    condition,
-    consequent,
-    elifBranches,
-    alternate,
-    line,
-    col,
-  };
+  return { type: 'IfStatement', condition, consequent, elifBranches, alternate, line, col };
 }
 
 export function whenStatement(condition, body, line, col) {
@@ -81,6 +73,7 @@ export function expressionStatement(expression, line, col) {
   return { type: 'ExpressionStatement', expression, line, col };
 }
 
+// expression at literal nodes
 export function inputExpression(castType, line, col) {
   return { type: 'InputExpression', castType, line, col };
 }
