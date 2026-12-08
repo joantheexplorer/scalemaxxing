@@ -66,8 +66,15 @@ export function haltStatement(body, line, col) {
   return { type: 'HaltStatement', body, line, col };
 }
 
-export function printStatement(argument, line, col) {
-  return { type: 'PrintStatement', argument, line, col };
+
+// changes para ma-accomodate sa multiple variable print e.g. print(1, 2, ..., 3)
+export function printStatement(args, line, col) {
+  return {
+    type: 'PrintStatement',
+    arguments: Array.isArray(args) ? args : args ? [args] : [],
+    line,
+    col,
+  };
 }
 
 export function expressionStatement(expression, line, col) {
@@ -104,6 +111,12 @@ export function memberExpression(object, property, line, col) {
 
 export function identifier(name, line, col) {
   return { type: 'Identifier', name, line, col };
+}
+
+//naka-add na ung formatted string
+
+export function fstringLiteral(parts, line, col) {
+  return { type: 'FStringLiteral', parts, line, col };
 }
 
 export function literal(literalType, value, line, col) {

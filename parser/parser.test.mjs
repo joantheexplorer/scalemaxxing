@@ -153,4 +153,6 @@ test('Lexical errors and syntax errors are reported with recovery', () => {
   assert.ok(unclosedWhen.errors.length >= 1);
 });
 
-console.log(`\nAll ${passed} parser tests passed.`);
+
+
+console.log(`\n${passed} out of 8 parser tests passed.`);

@@ -455,16 +455,130 @@ export class SyntaxAnalyzer {
     return base;
   }
 
-  // <out_stmt> ::= "print" "(" [<exp>] ")"
+  // <out_stmt> ::= "print" "(" [<exp> | <FSTR_LIT>] ")"
   parsePrintStatement() {
     const kw = this.advance();
     this.expect(Tokens.DELIMITER, '(', "Expected '(' after 'print'.");
-    let arg = null;
+    const args = []; //remove ung let arg, tas ginawa lang array para sa multiple variable prints statemen
     if (!this.check(Tokens.DELIMITER, ')')) {
-      arg = this.parseExpression();
+      
+      /*
+      basically kapag may nakikita comma sa print statement 
+      like print(1, 2,..., 3) ay contniue niyang ipaparse 
+      dahil may variable pang hindi nababasa  
+      */
+      do {
+        if (this.isFStringStart()) {
+          args.push(this.parseFStringLiteral());
+        } else {
+          args.push(this.parseExpression());
+        }
+      } while (this.match(Tokens.DELIMITER, ','));
     }
-    this.expect(Tokens.DELIMITER, ')', "Expected ')' after 'print' argument.");
-    return AST.printStatement(arg, kw.line, kw.col);
+    this.expect(Tokens.DELIMITER, ')', "Expected ')' after 'print' arguments.");
+    return AST.printStatement(args, kw.line, kw.col);
+  }
+
+
+//hinawalay ko kung checking para sa formatted string para hindi magkagulo sa normal string
+  isFStringStart() {
+    const tok = this.peek();
+    if (!tok) return false;
+    if (tok.token === Tokens.STRING_LIT && /^[fF](\"\"\"|\"|')/.test(String(tok.value))) return true;
+    if (tok.token === Tokens.IDENTIFIER && (tok.value === 'f' || tok.value === 'F')) {
+      const next = this.peek(1);
+      return Boolean(
+        next && next.token === Tokens.STRING_LIT && next.line === tok.line && next.col === tok.col + 1
+      );
+    }
+    return false;
+  }
+
+  // <FSTR_LIT> ::= "f" '"' { <STR_CHAR> | "{" <ID> "}" } '"'
+  /* 
+   ito na ung parsing para sa formatted string, again hiniwalay 
+   ko siya sa nomrmal na string para hindi magkagulo 
+  */  
+   parseFStringLiteral() {
+    const startTok = this.advance();
+    const strTok = this.advance();
+
+    const raw = String(strTok.value);
+    const rawCol = strTok.col;
+    
+    // chine-check kung multi line string or regular string lang siya
+    // the kuunin niya ung actual laman ng string at i-didiscrard ung quotes
+    const quoteLen = raw.startsWith('"""') && raw.length >= 6 ? 3 : 1;
+    const body = raw.slice(quoteLen, raw.length - quoteLen);
+    const colOf = (i) => rawCol + quoteLen + i;
+
+    // para sa AST 
+    const parts = [];
+    let text = '';
+    let textStart = 0;
+
+    // ito ung part na magdidistinguished sa normal text vs sa identifier
+    // ex. "string{id}" pag nakita na ung braces tatawigin tong lamda function 
+    // para malaman na hindi siya part ng normal string
+    const flush = () => {
+      if (text) parts.push(AST.literal('string', text, strTok.line, colOf(textStart)));
+      text = '';
+    };
+
+    let i = 0;
+
+    // i-reread na nito bawat character ng token
+    while (i < body.length) {
+      const ch = body[i];
+
+      // tagacheck kung may open braces na
+      if (ch === '{') {
+        
+        // magbibilang mula sa open brace hanngang sa close brace
+        const close = body.indexOf('}', i + 1);
+        
+        // kung walang nakita its an error dahil unterminated
+        // kung meron kukunin ung part na nasa loob
+        const name = close === -1 ? '' : body.slice(i + 1, close);
+        if (close === -1) {
+          this.recordError(strTok.line, colOf(i), "Unterminated '{' in f-string.");
+          throw new ParseSyncError();
+        }
+
+        // i-che-check kung hindi identifier ung nasa laman ng brace
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+          this.recordError(
+            strTok.line,
+            colOf(i),
+            `Invalid f-string placeholder '{${name}}'; expected a single identifier such as {velocity}.`
+          );
+          throw new ParseSyncError();
+        }
+        
+        // na call ung flush para i saved ung previous part ng token bago ung braces
+        flush();
+
+        // then saasved na ung identifier sa parts
+        parts.push(AST.identifier(name, strTok.line, colOf(i + 1)));
+        i = close + 1;
+        continue;
+      }
+
+      // nakakita ng closing brace bago ung opening
+      if (ch === '}') {
+        this.recordError(strTok.line, colOf(i), "Unexpected '}' in f-string.");
+        throw new ParseSyncError();
+      }
+
+      if (!text) textStart = i;
+      text += ch;
+      i++;
+    }
+    
+    // i-sasaved na ung remaining parts na hindi pa nasasave
+    flush();
+    // then i-sasaved na ung lahat ng combined part at ise-send sa AST
+    return AST.fstringLiteral(parts, startTok.line, startTok.col);
   }
 
   // ("bind" | "binding") <ID> "<=>" <exp>
@@ -548,6 +662,40 @@ export class SyntaxAnalyzer {
     return this.parseSimpleStatement();
   }
 
+  // more defined kung papaano dapat nageend ang isang block
+  // this part ung nagfix (hopefully) ng nagaccept na halt and when statement
+  // e.g. halt {a = 1} x = 1 -> dapat rejected pero na accept
+  // kulang siya ng semi-colon, a newline, or a dedent
+  expectBlockTerminator(contextName) {
+    if (this.check(Tokens.DELIMITER, ';')) {
+      this.advance();
+      if (this.check(Tokens.NEWLINE)) {
+        this.advance();
+      }
+      return;
+    }
+    if (this.check(Tokens.NEWLINE)) {
+      this.advance();
+      return;
+    }
+    if (
+      this.isAtEnd() ||
+      this.check(Tokens.DEDENT) ||
+      this.check(Tokens.DELIMITER, ']') ||
+      this.check(Tokens.DELIMITER, '}')
+    ) {
+      return;
+    }
+    this.checkLexicalError();
+    const tok = this.peek();
+    this.recordError(
+      tok.line,
+      tok.col,
+      `Unexpected token '${tok.value}' after '${contextName}' block; expected newline or ';'.`
+    );
+    throw new ParseSyncError();
+  }
+
   // <if_stmt> ::= "if" <exp> ":" <blk> {"elif" <exp> ":" <blk>} ["else" ":" <blk>]
   parseIfStatement() {
     const kw = this.advance();
@@ -628,10 +776,10 @@ export class SyntaxAnalyzer {
         const pos = this.peek() ?? this.eofPosition();
         this.recordError(pos.line, pos.col, "Expected at least one statement inside 'when' '[...]' block.");
       }
+
+      
       this.expect(Tokens.DELIMITER, ']', "Expected ']' to close 'when' block.");
-      if (this.check(Tokens.NEWLINE)) {
-        this.advance();
-      }
+      this.expectBlockTerminator('when'); // na wala na ung orginal na if statement, napunta na sa function na kino-call nito
       return AST.whenStatement(condition, body, kw.line, kw.col);
     }
 
@@ -649,14 +797,34 @@ export class SyntaxAnalyzer {
 
     let iterable;
     this.checkLexicalError();
+
+    //added this part para sa (range(1, 2, ..., 3))
     if (this.check(Tokens.KEYWORD, 'range')) {
       const rangeTok = this.advance();
       this.expect(Tokens.DELIMITER, '(', "Expected '(' after 'range'.");
-      const arg = this.parseExpression();
-      this.expect(Tokens.DELIMITER, ')', "Expected ')' after 'range' argument.");
+      const args = []; // array para sa list of of variables para sa range just like sa print kanina
+      
+      // hannga't hindi nag-ko-close ung range contniue siya magbabasa ng token 
+      if (!this.check(Tokens.DELIMITER, ')')) {
+        
+        // loop para i-store ung mga nabasang variable, id, at etc. sa array na args
+        do {
+          args.push(this.parseExpression());
+        } while (this.match(Tokens.DELIMITER, ','));
+      }
+
+      // kailangan may isang argument sa loob ng range()
+      if (args.length === 0) {
+        const pos = this.peek() ?? this.eofPosition();
+        this.recordError(pos.line, pos.col, "Expected at least one argument in 'range(...)'.");
+        throw new ParseSyncError();
+      }
+
+      // kailangan may close parenthesis
+      this.expect(Tokens.DELIMITER, ')', "Expected ')' after 'range' arguments.");
       iterable = AST.callExpression(
         AST.identifier('range', rangeTok.line, rangeTok.col),
-        [arg],
+        args,
         rangeTok.line,
         rangeTok.col
       );
@@ -744,9 +912,7 @@ export class SyntaxAnalyzer {
     }
 
     this.expect(Tokens.DELIMITER, '}', "Expected '}' to close 'halt' block.");
-    if (this.check(Tokens.NEWLINE)) {
-      this.advance();
-    }
+    this.expectBlockTerminator('halt'); // Same changes sa when statement 
     return AST.haltStatement(body, kw.line, kw.col);
   }
 
@@ -823,6 +989,7 @@ export class SyntaxAnalyzer {
 
   parseUnary() {
     this.checkLexicalError();
+  
     if (this.check(Tokens.PLUS_OPERATOR) || this.check(Tokens.MINUS_OPERATOR)) {
       const op = this.advance();
       const arg = this.parseUnary();
@@ -916,6 +1083,11 @@ export class SyntaxAnalyzer {
       throw new ParseSyncError();
     }
 
+    if (this.isFStringStart()) {
+      this.recordError(tok.line, tok.col, 'An f-string can only be used as the argument of print(...).');
+      throw new ParseSyncError();
+    }
+
     // <num> [ <unit_ann> ]
     if (tok.token === Tokens.INTEGER_LIT || tok.token === Tokens.FLOAT_LIT) {
       const numNode = this.parseNumberLiteral();
@@ -969,7 +1141,7 @@ export class SyntaxAnalyzer {
         const arg = this.parseExpression();
         this.expect(Tokens.DELIMITER, ')', `Expected ')' after '${kw.value}' argument.`);
         return AST.callExpression(
-          AST.identifier(kw.value, kw.line, kw.col),
+          AST.identifier(kw.value === 'snapshot' ? 'snap' : kw.value, kw.line, kw.col),
           [arg],
           kw.line,
           kw.col
