@@ -6,12 +6,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(__dirname, '..');
 
+// dynamic imports gamit file url para gumana sa kahit anong working directory
 const { analyze } = await import(pathToFileURL(resolve(rootDir, 'lexer/analyzer.js')).href);
 const { parse } = await import(pathToFileURL(resolve(__dirname, 'parser.js')).href);
 const mocks = await import(
   pathToFileURL(resolve(rootDir, 'frontend/src/mocks/mockCompilerData.js')).href
 );
 
+// helper runner para sa bawat test case
 let passed = 0;
 function test(name, fn) {
   fn();
@@ -19,6 +21,7 @@ function test(name, fn) {
   console.log(`PASS: ${name}`);
 }
 
+// contract parity checks laban sa mockCompilerData.js
 test('Contract valid program matches MOCK_VALID_RESULT', () => {
   const src = [
     'unit Velocity = m / s',
@@ -59,6 +62,7 @@ test('Contract semantic error program matches MOCK_SEMANTIC_ERROR_RESULT', () =>
   assert.deepEqual(res.ast, mocks.MOCK_SEMANTIC_ERROR_RESULT.syntax.ast);
 });
 
+// core grammar coverage para sa lahat ng scalemaxxing at python constructs
 test('All PDF grammar constructs parse validly', () => {
   const samples = [
     'pure k = 3',
@@ -104,6 +108,7 @@ test('All PDF grammar constructs parse validly', () => {
   }
 });
 
+// check ng operator precedence at unit parentheses formatting
 test('Operator precedence and unit parentheses are preserved', () => {
   const expr = parse(analyze('pure p = 1 + 2 * 3 ** 2')).ast.body[0].value;
   assert.equal(expr.operator, '+');
@@ -121,6 +126,7 @@ test('Empty input returns empty Program AST', () => {
   assert.deepEqual(parse([]), { valid: true, ast: { type: 'Program', body: [] }, errors: [] });
 });
 
+// check ng mga valid .xx sample files sa tests/
 test('Valid .xx test files parse cleanly', () => {
   for (const fname of ['test_01_declarations_units.xx', 'test_03_language_specific_links.xx']) {
     const src = readFileSync(resolve(rootDir, 'tests', fname), 'utf8');
@@ -129,6 +135,7 @@ test('Valid .xx test files parse cleanly', () => {
   }
 });
 
+// lexical at syntax error recovery checks
 test('Lexical errors and syntax errors are reported with recovery', () => {
   const lexErrSrc = readFileSync(resolve(rootDir, 'tests/test_06_lexical_errors.xx'), 'utf8');
   const lexErrRes = parse(analyze(lexErrSrc));
@@ -153,18 +160,16 @@ test('Lexical errors and syntax errors are reported with recovery', () => {
   assert.ok(unclosedWhen.errors.length >= 1);
 });
 
+// separator check pagkatapos ng halt at inline when
 test('Separator enforcement after halt and inline when blocks', () => {
-  const missingAfterHalt = parse(analyze('halt { a = 1; } b = 2'));
-  assert.equal(missingAfterHalt.valid, false);
-
-  const missingAfterWhen = parse(analyze('when (a > 1) [ print(a); ] b = 2'));
-  assert.equal(missingAfterWhen.valid, false);
-
+  assert.equal(parse(analyze('halt { a = 1; } b = 2')).valid, false);
+  assert.equal(parse(analyze('when (a > 1) [ print(a); ] b = 2')).valid, false);
   assert.equal(parse(analyze('halt { a = 1; }; b = 2')).valid, true);
   assert.equal(parse(analyze('halt { a = 1; }\nb = 2')).valid, true);
   assert.equal(parse(analyze('when (a > 1) [ print(a); ]; b = 2')).valid, true);
 });
 
+// .weight reads at general member assignments
 test('Reading .weight in expressions and generalized member assignments', () => {
   const readWeight = parse(analyze('pure w = length.weight\nprint(length.weight)'));
   assert.equal(readWeight.valid, true);
@@ -184,6 +189,7 @@ test('Reading .weight in expressions and generalized member assignments', () => 
   assert.equal(memberAssign.ast.body[2].value.type, 'BinaryExpression');
 });
 
+// signed unit exponents at negative/positive quantity preservation
 test('Negative and positive exponents in unit expressions', () => {
   const res = parse(
     analyze('unit InvTime = s^-1\nunit Acc = m * s**-2\nunit Pos = s^+2\ndim f = 5 [s^-1]')
@@ -206,6 +212,7 @@ test('DimDeclaration preserves unit on signed negative/positive quantities', () 
   assert.equal(res.ast.body[1].value.operator, '+');
 });
 
+// per-item column tracking sa multi-item dim at pure
 test('Multi-item dim and pure declarations record per-item columns', () => {
   const dimRes = parse(analyze('dim a = 1 [m], b = 2 [s]'));
   assert.equal(dimRes.valid, true);
@@ -218,6 +225,7 @@ test('Multi-item dim and pure declarations record per-item columns', () => {
   assert.equal(pureRes.ast.body[1].col, 13);
 });
 
+// single-error recovery kapag kulang ng ':' bago ang indented block
 test('Missing colon on block headers reports single error without cascading INDENT/DEDENT', () => {
   const samples = [
     'when (speed > 100)\n    print(speed)',
@@ -239,6 +247,7 @@ test('Missing colon on block headers reports single error without cascading INDE
   }
 });
 
+// general f-string expressions, range(...) calls, at noise words
 test('f-strings work in general expressions and print calls', () => {
   const res = parse(
     analyze(
