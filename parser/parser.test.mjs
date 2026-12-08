@@ -46,7 +46,7 @@ test('Contract syntax error matches MOCK_SYNTAX_ERROR_RESULT', () => {
   const res = parse(lexemes);
   assert.equal(res.valid, false);
   assert.equal(res.ast, null);
-  assert.deepEqual(res.errors[0], mocks.MOCK_SYNTAX_ERROR_RESULT.syntax.errors[0]);
+  assert.deepEqual(res.errors, mocks.MOCK_SYNTAX_ERROR_RESULT.syntax.errors);
 });
 
 test('Contract semantic error program matches MOCK_SEMANTIC_ERROR_RESULT', () => {
@@ -153,6 +153,140 @@ test('Lexical errors and syntax errors are reported with recovery', () => {
   assert.ok(unclosedWhen.errors.length >= 1);
 });
 
+test('Separator enforcement after halt and inline when blocks', () => {
+  const missingAfterHalt = parse(analyze('halt { a = 1; } b = 2'));
+  assert.equal(missingAfterHalt.valid, false);
 
+  const missingAfterWhen = parse(analyze('when (a > 1) [ print(a); ] b = 2'));
+  assert.equal(missingAfterWhen.valid, false);
 
-console.log(`\n${passed} out of 8 parser tests passed.`);
+  assert.equal(parse(analyze('halt { a = 1; }; b = 2')).valid, true);
+  assert.equal(parse(analyze('halt { a = 1; }\nb = 2')).valid, true);
+  assert.equal(parse(analyze('when (a > 1) [ print(a); ]; b = 2')).valid, true);
+});
+
+test('Reading .weight in expressions and generalized member assignments', () => {
+  const readWeight = parse(analyze('pure w = length.weight\nprint(length.weight)'));
+  assert.equal(readWeight.valid, true);
+  assert.equal(readWeight.ast.body[0].value.type, 'MemberExpression');
+  assert.equal(readWeight.ast.body[0].value.property, 'weight');
+  assert.equal(readWeight.ast.body[1].arguments[0].property, 'weight');
+
+  const memberAssign = parse(analyze('obj.x = 5\na.b.c += 10\nlength.weight = 1 - other.weight'));
+  assert.equal(memberAssign.valid, true);
+  assert.equal(memberAssign.ast.body[0].type, 'AssignmentStatement');
+  assert.equal(memberAssign.ast.body[0].target.type, 'MemberExpression');
+  assert.equal(memberAssign.ast.body[0].target.property, 'x');
+  assert.equal(memberAssign.ast.body[1].type, 'AssignmentStatement');
+  assert.equal(memberAssign.ast.body[1].operator, '+=');
+  assert.equal(memberAssign.ast.body[2].type, 'WeightAssignment');
+  assert.equal(memberAssign.ast.body[2].target, 'length');
+  assert.equal(memberAssign.ast.body[2].value.type, 'BinaryExpression');
+});
+
+test('Negative and positive exponents in unit expressions', () => {
+  const res = parse(
+    analyze('unit InvTime = s^-1\nunit Acc = m * s**-2\nunit Pos = s^+2\ndim f = 5 [s^-1]')
+  );
+  assert.equal(res.valid, true);
+  assert.equal(res.ast.body[0].expression.right.value, -1);
+  assert.equal(res.ast.body[1].expression.right.right.value, -2);
+  assert.equal(res.ast.body[2].expression.right.value, 2);
+  assert.equal(res.ast.body[3].unit, 's^-1');
+});
+
+test('DimDeclaration preserves unit on signed negative/positive quantities', () => {
+  const res = parse(analyze('dim x = -10 [m]\ndim y = +2.5 [m/s]'));
+  assert.equal(res.valid, true);
+  assert.equal(res.ast.body[0].unit, 'm');
+  assert.equal(res.ast.body[0].value.type, 'UnaryExpression');
+  assert.equal(res.ast.body[0].value.operator, '-');
+  assert.equal(res.ast.body[0].value.argument.value, 10);
+  assert.equal(res.ast.body[1].unit, 'm/s');
+  assert.equal(res.ast.body[1].value.operator, '+');
+});
+
+test('Multi-item dim and pure declarations record per-item columns', () => {
+  const dimRes = parse(analyze('dim a = 1 [m], b = 2 [s]'));
+  assert.equal(dimRes.valid, true);
+  assert.equal(dimRes.ast.body[0].col, 5);
+  assert.equal(dimRes.ast.body[1].col, 16);
+
+  const pureRes = parse(analyze('pure x = 1, y = 2'));
+  assert.equal(pureRes.valid, true);
+  assert.equal(pureRes.ast.body[0].col, 6);
+  assert.equal(pureRes.ast.body[1].col, 13);
+});
+
+test('Missing colon on block headers reports single error without cascading INDENT/DEDENT', () => {
+  const samples = [
+    'when (speed > 100)\n    print(speed)',
+    'if a > 1\n    b = 2',
+    'if a > 1:\n    b = 2\nelif a == 1\n    b = 3',
+    'if a > 1:\n    b = 2\nelse\n    b = 3',
+    'for i in range(3)\n    print(i)',
+    'while a > 1\n    a--',
+  ];
+
+  for (const src of samples) {
+    const res = parse(analyze(src));
+    assert.equal(res.valid, false, `Expected error for:\n${src}`);
+    assert.equal(
+      res.errors.length,
+      1,
+      `Expected exactly 1 error for:\n${src}\nGot: ${JSON.stringify(res.errors)}`
+    );
+  }
+});
+
+test('f-strings work in general expressions and print calls', () => {
+  const res = parse(
+    analyze(
+      'pure msg = f"Velocity: {velocity}"\npure loud = msg + "!"\nprint(f"Result: {loud}", 42)'
+    )
+  );
+  assert.equal(res.valid, true);
+  assert.equal(res.ast.body[0].value.type, 'FStringLiteral');
+  assert.equal(res.ast.body[0].value.parts.length, 2);
+  assert.equal(res.ast.body[0].value.parts[1].name, 'velocity');
+  assert.equal(res.ast.body[2].type, 'PrintStatement');
+  assert.equal(res.ast.body[2].arguments.length, 2);
+});
+
+test('range(...) works as a general call expression with 1 to 3 arguments', () => {
+  const valid = parse(
+    analyze(
+      'pure r1 = range(5)\npure r2 = range(1, 5)\nprint(range(1, 10, 2))\nfor i in range(1, 5):\n    print(i)'
+    )
+  );
+  assert.equal(valid.valid, true);
+  assert.equal(valid.ast.body[0].value.type, 'CallExpression');
+  assert.equal(valid.ast.body[0].value.arguments.length, 1);
+  assert.equal(valid.ast.body[1].value.arguments.length, 2);
+  assert.equal(valid.ast.body[2].arguments[0].arguments.length, 3);
+
+  assert.equal(parse(analyze('pure bad0 = range()')).valid, false);
+  assert.equal(parse(analyze('pure bad4 = range(1, 2, 3, 4)')).valid, false);
+});
+
+test('Noise words (dimension, binding, snapshot, whenever) parse cleanly', () => {
+  const src = [
+    'dimension temp = 100 [K]',
+    'binding doubled <=> temp * 2',
+    'pure raw = snapshot(temp)',
+    'whenever (temp > 80 [K]):',
+    '    emit(doubled)',
+    'halt {',
+    '    print(raw)',
+    '}',
+  ].join('\n');
+  const res = parse(analyze(src));
+  assert.equal(res.valid, true);
+  assert.equal(res.ast.body[0].type, 'DimDeclaration');
+  assert.equal(res.ast.body[1].type, 'BindStatement');
+  assert.equal(res.ast.body[2].value.callee.name, 'snap');
+  assert.equal(res.ast.body[3].type, 'WhenStatement');
+  assert.equal(res.ast.body[4].type, 'HaltStatement');
+});
+
+console.log(`\nAll ${passed} parser tests passed.`);

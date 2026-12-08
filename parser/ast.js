@@ -1,7 +1,3 @@
-/**
- * AST node constructors matching docs/COMPILER_CONTRACT.md.
- */
-
 export function program(body) {
   return { type: 'Program', body };
 }
@@ -67,7 +63,6 @@ export function haltStatement(body, line, col) {
 }
 
 
-// changes para ma-accomodate sa multiple variable print e.g. print(1, 2, ..., 3)
 export function printStatement(args, line, col) {
   return {
     type: 'PrintStatement',
@@ -112,8 +107,6 @@ export function memberExpression(object, property, line, col) {
 export function identifier(name, line, col) {
   return { type: 'Identifier', name, line, col };
 }
-
-//naka-add na ung formatted string
 
 export function fstringLiteral(parts, line, col) {
   return { type: 'FStringLiteral', parts, line, col };
