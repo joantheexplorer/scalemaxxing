@@ -9,8 +9,9 @@ Keeping every stage as plain JSON objects makes it easy for the frontend team to
 ```text
 sourceCode (string)
    -> analyze(sourceCode)          // lexer/analyzer.js
-   -> parse(lexemes)               // parser/parser.js
-   -> analyzeSemantics(syntax.ast) // semantic/ (planned)
+   ├──> parse(lexemes)             // parser/parser.js
+   │      -> analyzeSemantics(ast) // semantic/analyzer.js
+   └──> parseCST(lexemes)          // cst/parser.js (separate pragmatic CST)
 ```
 
 When all three stages run together, the combined result looks like this:
@@ -262,3 +263,25 @@ dim invalidSum = distance + elapsed
 ```
 
 - joan :3c
+
+## 4. Concrete Syntax Tree Output (`cst`)
+
+Returned by `parseCST(lexemes)` in [`cst/parser.js`](../cst/parser.js) as a standalone, pragmatic CST branch parallel to `parse(lexemes)`. It preserves all concrete tokens (keywords, operators, delimiters, parentheses, `NEWLINE`, `INDENT`, `DEDENT`, and lexical `ERROR` tokens) while omitting empty pass-through precedence wrappers.
+
+```ts
+type CSTResult = {
+  valid: boolean;
+  cst: CstRuleNode; // Always a root 'Program' node (never null)
+  errors: Array<{ line: number; col: number; message: string }>;
+};
+```
+
+Each node inside `cst` has one of three `kind` shapes:
+
+| `kind` | Extra Fields | Notes |
+| :--- | :--- | :--- |
+| `'token'` | `token`, `value`, `line`, `col`, `start`, `end` | Terminal leaf wrapping a lexeme (`NEWLINE`/`INDENT`/`DEDENT` have zero-width spans). |
+| `'rule'` | `type`, `children`, `start`, `end` | Non-terminal grammar construct (e.g. `Program`, `DimDeclaration`, `UnitAnnotation`, `Block`). |
+| `'error'` | `type: 'ErrorNode'`, `message`, `children`, `start`, `end` | Embedded on lexical or syntax errors so all tokens remain preserved losslessly. |
+
+See [`cst/README.md`](../cst/README.md) for the complete CST rule catalog, utilities (`formatCST`, `collectTokens`), and CLI helper (`cst/cli.mjs`).
