@@ -42,7 +42,7 @@ const styles = {
     borderRight: '1px solid #30302c',
     color: 'var(--font-clr)',
     fontFamily: 'ui-monospace, Menlo, Consolas, monospace',
-    fontSize: '13px',
+    fontSize: '0.9rem',
     lineHeight: '1.6',
     textAlign: 'right',
     userSelect: 'none',
@@ -51,7 +51,8 @@ const styles = {
     boxSizing: 'border-box',
   },
   gutterLine: {
-    height: '20.8px',
+    height: '1.6em',
+    lineHeight: '1.6',
   },
 
   textarea: {
@@ -59,7 +60,7 @@ const styles = {
     width: '100%',
     minHeight: '15rem',
     maxHeight: '30rem',
-    padding: '1rem',
+    padding: '14px 14px',
     border: 'none',
     outline: 'none',
     background: 'rgba(0, 0, 0, 0.1)',
