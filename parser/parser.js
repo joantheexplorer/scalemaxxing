@@ -399,12 +399,18 @@ export class SyntaxAnalyzer {
     return items;
   }
 
-  // parse ng weight declaration (e.g. weight w = 0.8)
+  // tanggapin yung optional +/- sign sa weight declaration para sa semantic check mahuli yung negative
   parseWeightDeclaration() {
     const kw = this.advance();
     const idTok = this.expect(Tokens.IDENTIFIER, null, "Expected identifier in 'weight' declaration.");
     this.expect(Tokens.ASSIGNMENT_OPERATOR, null, "Expected '=' after identifier in 'weight' declaration.");
-    const numNode = this.parseNumberLiteral();
+    let numNode;
+    if (this.check(Tokens.PLUS_OPERATOR) || this.check(Tokens.MINUS_OPERATOR)) {
+      const op = this.advance();
+      numNode = AST.unaryExpression(op.value, this.parseNumberLiteral(), true, op.line, op.col);
+    } else {
+      numNode = this.parseNumberLiteral();
+    }
     return AST.weightDeclaration(idTok.value, numNode, kw.line, kw.col);
   }
 
@@ -534,6 +540,7 @@ export class SyntaxAnalyzer {
     while (i < body.length) {
       const ch = body[i];
 
+      // hanapin yung closing brace at siguraduhin na single identifier lang yung nasa loob
       if (ch === '{') {
         const close = body.indexOf('}', i + 1);
         if (close === -1) {
@@ -772,6 +779,7 @@ export class SyntaxAnalyzer {
     let iterable;
     this.checkLexicalError();
 
+    // tanggapin yung range(), string literal, o identifier bilang iterable sa for header
     if (this.check(Tokens.KEYWORD, 'range')) {
       iterable = this.parseRangeCall();
     } else if (this.check(Tokens.STRING_LIT)) {

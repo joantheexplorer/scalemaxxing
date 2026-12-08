@@ -298,4 +298,18 @@ test('Noise words (dimension, binding, snapshot, whenever) parse cleanly', () =>
   assert.equal(res.ast.body[4].type, 'HaltStatement');
 });
 
+// signed weight declaration at invalid missing-dot weight syntax
+test('Signed weight declarations parse while missing-dot weight assignment fails syntax', () => {
+  const signed = parse(analyze('weight l = -0.5\nweight m = +1.5'));
+  assert.equal(signed.valid, true);
+  assert.equal(signed.ast.body[0].type, 'WeightDeclaration');
+  assert.equal(signed.ast.body[0].value.type, 'UnaryExpression');
+  assert.equal(signed.ast.body[0].value.operator, '-');
+  assert.equal(signed.ast.body[1].value.operator, '+');
+
+  const missingDot = parse(analyze('dim l = 5 [m]\nl weight = -0.5'));
+  assert.equal(missingDot.valid, false);
+  assert.ok(missingDot.errors[0].message.includes("Unexpected token 'weight'"));
+});
+
 console.log(`\nAll ${passed} parser tests passed.`);
