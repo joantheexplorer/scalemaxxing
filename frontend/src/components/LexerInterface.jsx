@@ -1,6 +1,8 @@
 import { useState, useCallback, useMemo, useRef } from 'react';
 import { analyze } from '@lexer/analyzer.js';
 import { Tokens } from '@lexer/tokens.js';
+import { parse } from '@parser/parser.js';
+
 import '../styles/style.css';
 import styles from '../styles/inlineStyles';
 import '../styles/fonts.css';
@@ -74,26 +76,34 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
   const [isAnalyzed, setIsAnalyzed] = useState(false);
   const [selectedFilter, setSelectedFilter] = useState('all');
   const [copyMessage, setCopyMessage] = useState('');
+  const [syntaxResult, setSyntaxResult] = useState(null);
 
   const textareaRef = useRef(null);
   const gutterRef = useRef(null);
 
   const handleAnalyze = useCallback(() => {
     const result = analyze(sourceCode);
+
     setLexemes(result);
+
+    const parsedResult = parse(result);
+    setSyntaxResult(parsedResult);
+
     setIsAnalyzed(true);
-  }, [sourceCode]);
+}, [sourceCode]);
 
   const handleClear = useCallback(() => {
     setSourceCode('');
     setLexemes([]);
+    setSyntaxResult(null);
     setIsAnalyzed(false);
-  }, []);
+}, []);
 
   const handleInputChange = useCallback((e) => {
     setSourceCode(e.target.value);
     setIsAnalyzed(false);
-  }, []);
+    setSyntaxResult(null);
+}, []);
 
   const handleFileUpload = useCallback((e) => {
     const file = e.target.files[0];
@@ -103,6 +113,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
       const text = evt.target.result;
       setSourceCode(text);
       setIsAnalyzed(false);
+      setSyntaxResult(null);
     };
     reader.readAsText(file);
     e.target.value = '';
@@ -243,7 +254,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
 
           {/* LEFT SECTION */}
           <section>
-            <h3 style={labelStyle}>Lexical Analysis</h3>
+            <h3 style={labelStyle}>Lexemes & Tokens</h3>
             <TokenBreakdown
               isAnalyzed={isAnalyzed}
               lexemes={lexemes}
@@ -277,14 +288,11 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
           <section className='flex flex-col gap-8'>
             {/* SYNTAX ANALYSIS */}
             <div>
-              <h3 style={labelStyle}>Syntax Analysis</h3>
-              <OutputBox></OutputBox>
-            </div>
-
-            {/* SEMANTIC ANALYSIS */}
-            <div>
-              <h3 style={labelStyle}>Semantic Analysis</h3>
-              <OutputBox></OutputBox>
+              <h3 style={labelStyle}>Syntax & Semantics</h3>
+              <OutputBox
+                syntaxResult={syntaxResult}
+                isAnalyzed={isAnalyzed}
+              />
             </div>
           </section>
         </div>

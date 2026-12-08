@@ -16,6 +16,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@lexer': path.resolve(__dirname, '../lexer'),
+      '@parser': path.resolve(__dirname, '../parser'),
     },
   },
   server: {
