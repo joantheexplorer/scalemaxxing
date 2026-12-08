@@ -73,7 +73,7 @@ export function visitStatement(ctx, node) {
       visitBlock(ctx, node.body);
       break;
     case 'PrintStatement':
-      if (node.argument) evaluateExpression(ctx, node.argument);
+      visitPrintStatement(ctx, node);
       break;
     case 'ExpressionStatement':
       if (node.expression) evaluateExpression(ctx, node.expression);
@@ -285,7 +285,32 @@ function visitLinkStatement(ctx, node) {
   }
 }
 
+function visitPrintStatement(ctx, node) {
+  const args = Array.isArray(node.arguments)
+    ? node.arguments
+    : node.argument
+      ? [node.argument]
+      : [];
+  for (const arg of args) {
+    evaluateExpression(ctx, arg);
+  }
+}
+
 function visitAssignmentStatement(ctx, node) {
+  // hindi string ang node.target pag member assignment (e.g. obj.x = 5 o d.weight += 0.1)
+  if (typeof node.target !== 'string') {
+    const targetRes = evaluateExpression(ctx, node.target);
+    if (!targetRes.hasError) {
+      ctx.recordError(
+        node.line,
+        node.col,
+        `Cannot apply '${node.operator}' to member property '.${node.target?.property ?? ''}'.`
+      );
+    }
+    if (node.expression) evaluateExpression(ctx, node.expression);
+    return;
+  }
+
   const target = ctx.requireMutableTarget(node.target, node.line, node.col, 'assign to');
   const exprRes = node.expression ? evaluateExpression(ctx, node.expression) : makeExprResult();
   if (!target || exprRes.hasError) return;

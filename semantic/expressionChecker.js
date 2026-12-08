@@ -14,6 +14,7 @@ import { isNumericType, makeExprResult, makeErrorResult } from './symbolTable.js
 const ORDERING_OPS = new Set(['<', '>', '<=', '>=']);
 const EQUALITY_OPS = new Set(['==', '!=']);
 const BUILTIN_FUNCTIONS = new Set(['snap', 'emit', 'range', 'print', 'input', 'int', 'float', 'string', 'bool']);
+const READABLE_WEIGHT_KINDS = new Set(['dim', 'bind', 'flow', 'weight']);
 
 // check kung raw number o input() lang yung node para pwede mag-adopt ng explicit dim unit
 export function isDimensionlessNumericLiteral(node) {
@@ -78,6 +79,15 @@ export function collectReferencedIdentifiers(node, out = new Set()) {
     case 'MemberExpression':
       collectReferencedIdentifiers(node.object, out);
       break;
+    case 'FStringLiteral':
+      if (Array.isArray(node.parts)) {
+        for (const part of node.parts) {
+          if (part && part.type !== 'Literal') {
+            collectReferencedIdentifiers(part, out);
+          }
+        }
+      }
+      break;
     case 'CallExpression': {
       const calleeName = node.callee?.type === 'Identifier' ? node.callee.name : null;
       if (calleeName === 'snap') break;
@@ -107,6 +117,18 @@ export function evaluateExpression(ctx, node) {
         constValue,
         isNone: node.literalType === 'none',
       });
+    }
+
+    case 'FStringLiteral': {
+      let hasError = false;
+      if (Array.isArray(node.parts)) {
+        for (const part of node.parts) {
+          if (part && part.type !== 'Literal' && evaluateExpression(ctx, part).hasError) {
+            hasError = true;
+          }
+        }
+      }
+      return makeExprResult('string', emptyUnit(), { hasError });
     }
 
     // bawal gamitin yung unit definition na parang value
@@ -199,14 +221,56 @@ export function evaluateExpression(ctx, node) {
     case 'CallExpression':
       return evaluateCall(ctx, node);
 
-    case 'MemberExpression': {
-      const objRes = evaluateExpression(ctx, node.object);
-      return makeExprResult('unknown', emptyUnit(), { hasError: objRes.hasError });
-    }
+    case 'MemberExpression':
+      return evaluateMember(ctx, node);
 
     default:
       return makeExprResult();
   }
+}
+
+// .weight lang ang valid property at dapat dim/bind/flow/weight yung object
+function evaluateMember(ctx, node) {
+  if (node.property === 'weight') {
+    if (node.object?.type === 'Identifier') {
+      const sym = ctx.lookup(node.object.name);
+      if (!sym) {
+        ctx.recordError(
+          node.object.line ?? node.line,
+          node.object.col ?? node.col,
+          `Undeclared identifier '${node.object.name}'.`
+        );
+        return makeErrorResult('float');
+      }
+      if (sym.kind === 'unit') {
+        ctx.recordError(node.line, node.col, `Cannot read '.weight' of unit definition '${node.object.name}'.`);
+        return makeErrorResult('float');
+      }
+      if (!READABLE_WEIGHT_KINDS.has(sym.kind)) {
+        ctx.recordError(
+          node.line,
+          node.col,
+          `Cannot read '.weight' of ${sym.kind} variable '${node.object.name}'; target must be a dimensional or reactive variable.`
+        );
+        return makeErrorResult('float');
+      }
+      return makeExprResult('float', emptyUnit());
+    }
+
+    const objRes = evaluateExpression(ctx, node.object);
+    if (objRes.hasError) return makeErrorResult('float');
+    if (isDimensionless(objRes.unit)) {
+      ctx.recordError(node.line, node.col, "Cannot read '.weight' of non-dimensional expression.");
+      return makeErrorResult('float');
+    }
+    return makeExprResult('float', emptyUnit());
+  }
+
+  const objRes = evaluateExpression(ctx, node.object);
+  if (!objRes.hasError) {
+    ctx.recordError(node.line, node.col, `Unknown property '.${node.property}'.`);
+  }
+  return makeErrorResult('unknown');
 }
 
 function evaluateBinary(ctx, node) {
@@ -364,17 +428,40 @@ function evaluateCall(ctx, node) {
     return makeExprResult('unknown', emptyUnit(), { hasError: argRes.hasError });
   }
 
+  // range() tumatanggap ng 1 hanggang 3 numeric at dimensionless arguments
   if (calleeName === 'range') {
-    const argRes = args[0] ? evaluateExpression(ctx, args[0]) : makeExprResult();
-    if (!argRes.hasError && !isDimensionless(argRes.unit)) {
+    if (args.length < 1 || args.length > 3) {
       ctx.recordError(
-        args[0]?.line ?? node.line,
-        args[0]?.col ?? node.col,
-        `Argument to 'range()' must be dimensionless, got '${formatUnitLabel(argRes.unit)}'.`
+        node.line,
+        node.col,
+        `'range()' expects between 1 and 3 arguments, got ${args.length}.`
       );
       return makeErrorResult('int');
     }
-    return makeExprResult('int', emptyUnit(), { hasError: argRes.hasError });
+    let hasError = false;
+    for (const arg of args) {
+      const argRes = evaluateExpression(ctx, arg);
+      if (argRes.hasError) {
+        hasError = true;
+        continue;
+      }
+      if (!isNumericOrUnknown(argRes)) {
+        ctx.recordError(
+          arg.line ?? node.line,
+          arg.col ?? node.col,
+          `Type mismatch: argument to 'range()' must be numeric, got '${formatTypeName(argRes)}'.`
+        );
+        hasError = true;
+      } else if (!isDimensionless(argRes.unit)) {
+        ctx.recordError(
+          arg.line ?? node.line,
+          arg.col ?? node.col,
+          `Argument to 'range()' must be dimensionless, got '${formatUnitLabel(argRes.unit)}'.`
+        );
+        hasError = true;
+      }
+    }
+    return makeExprResult('int', emptyUnit(), { hasError });
   }
 
   let hasError = false;

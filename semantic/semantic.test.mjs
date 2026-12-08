@@ -374,6 +374,97 @@ const TEST_CASES = [
     expectValid: false,
     expectErrorIncludes: "Undeclared identifier 'insideHalt'",
   },
+
+  // parser sync: multi-arg print, f-strings, multi-arg range, .weight reads, at member assignments
+  {
+    name: 'Multi-argument print(a, b) succeeds when all args are valid',
+    source: 'pure a = 1\ndim b = 2 [m]\nprint(a, b)',
+    expectValid: true,
+  },
+  {
+    name: 'Multi-argument print(a, ghost) fails on undeclared second argument',
+    source: 'pure a = 1\nprint(a, ghost)',
+    expectValid: false,
+    expectErrorIncludes: "Undeclared identifier 'ghost'",
+  },
+  {
+    name: 'f-string in variable declaration and print succeeds when placeholders exist',
+    source: 'dim velocity = 12 [m/s]\npure msg = f"Velocity: {velocity}"\nprint(f"Result: {msg}")',
+    expectValid: true,
+    expectSymbols: [{ name: 'msg', type: 'string', unit: null, kind: 'pure' }],
+  },
+  {
+    name: 'f-string placeholder with undeclared identifier fails',
+    source: 'print(f"Result: {undeclared}")',
+    expectValid: false,
+    expectErrorIncludes: "Undeclared identifier 'undeclared'",
+  },
+  {
+    name: 'f-string placeholder referencing a bare unit definition fails',
+    source: 'unit Vel = m / s\nprint(f"Unit: {Vel}")',
+    expectValid: false,
+    expectErrorIncludes: "Unit definition 'Vel' cannot be used as a value",
+  },
+  {
+    name: 'Multi-argument range(1, 5) in for loop and range(1, 10, 2) in expression succeed',
+    source: 'pure r = range(1, 10, 2)\nfor i in range(1, 5):\n    print(i)',
+    expectValid: true,
+    expectSymbols: [
+      { name: 'r', type: 'int', unit: null, kind: 'pure' },
+      { name: 'i', type: 'int', unit: null, kind: 'pure' },
+    ],
+  },
+  {
+    name: 'Multi-argument range(1, 5 [m]) fails on dimensional argument',
+    source: 'for i in range(1, 5 [m]):\n    print(i)',
+    expectValid: false,
+    expectErrorIncludes: "Argument to 'range()' must be dimensionless",
+  },
+  {
+    name: 'Multi-argument range(1, undeclared) fails on undeclared argument',
+    source: 'pure r = range(1, undeclared)',
+    expectValid: false,
+    expectErrorIncludes: "Undeclared identifier 'undeclared'",
+  },
+  {
+    name: 'Reading .weight on dimensional variable in expression and print succeeds',
+    source: 'dim length = 5 [m]\npure w = length.weight\nprint(length.weight)',
+    expectValid: true,
+    expectSymbols: [{ name: 'w', type: 'float', unit: null, kind: 'pure' }],
+  },
+  {
+    name: 'Reading .weight on pure variable fails',
+    source: 'pure pureVar = 5\npure bad = pureVar.weight',
+    expectValid: false,
+    expectErrorIncludes: "Cannot read '.weight' of pure variable 'pureVar'",
+  },
+  {
+    name: 'Reading .weight on unit definition fails',
+    source: 'unit Vel = m / s\npure bad = Vel.weight',
+    expectValid: false,
+    expectErrorIncludes: "Cannot read '.weight' of unit definition 'Vel'",
+  },
+  {
+    name: 'Member assignment obj.x = 5 fails cleanly on undeclared object',
+    source: 'obj.x = 5',
+    expectValid: false,
+    expectErrorIncludes: "Undeclared identifier 'obj'",
+  },
+  {
+    name: 'Member assignment obj.x = 5 fails cleanly with unknown property on declared variable',
+    source: 'pure obj = 1\nobj.x = 5',
+    expectValid: false,
+    expectErrorIncludes: "Unknown property '.x'",
+  },
+  {
+    name: 'Signed unit exponents (s^-1, m * s**-2) work end-to-end in semantic unit algebra',
+    source: 'unit InvTime = s^-1\ndim freq: [InvTime] = 2 [s^-1]\ndim t = 4 [s]\npure cycles = freq * t',
+    expectValid: true,
+    expectSymbols: [
+      { name: 'InvTime', type: 'unit', unit: '1/s', kind: 'unit' },
+      { name: 'cycles', type: 'int', unit: null, kind: 'pure' },
+    ],
+  },
 ];
 
 let passed = 0;
