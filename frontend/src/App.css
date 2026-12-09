@@ -1,4 +1,5 @@
 /* ─── Global Styles ─── */
+@import "tailwindcss";
 
 :root {
   color-scheme: dark;

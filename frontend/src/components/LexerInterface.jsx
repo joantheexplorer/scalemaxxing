@@ -1,6 +1,9 @@
 import { useState, useCallback, useMemo, useRef } from 'react';
 import { analyze } from '@lexer/analyzer.js';
 import { Tokens } from '@lexer/tokens.js';
+import { parse } from '@parser/parser.js';
+import { analyzeSemantics } from '@semantic/analyzer.js';
+
 import '../styles/style.css';
 import styles from '../styles/inlineStyles';
 import '../styles/fonts.css';
@@ -9,6 +12,7 @@ import CodeEditor from './CodeEditor';
 import TokenBreakdown from './tokenBreakdown';
 import ResultsTable from './resultsTable';
 import PlaintextOutput from './plaintextOutput';
+import OutputBox  from './OutputBox';
 
 import { MdDarkMode, MdOutlineLightMode } from 'react-icons/md';
 import logo from '../assets/logo.svg';
@@ -78,26 +82,46 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
   const [isAnalyzed, setIsAnalyzed] = useState(false);
   const [selectedFilter, setSelectedFilter] = useState('all');
   const [copyMessage, setCopyMessage] = useState('');
+  const [syntaxResult, setSyntaxResult] = useState(null);
+  const [semanticResult, setSemanticResult] = useState(null);
 
   const textareaRef = useRef(null);
   const gutterRef = useRef(null);
 
   const handleAnalyze = useCallback(() => {
+    // Lexical Analysis
     const result = analyze(sourceCode);
     setLexemes(result);
+
+    // Syntax Analysis
+    const parsedResult = parse(result);
+    setSyntaxResult(parsedResult);
+
+    // Semantic Analysis
+    if (parsedResult.valid && parsedResult.ast) {
+      const semanticOutput = analyzeSemantics(parsedResult.ast);
+      setSemanticResult(semanticOutput);
+    } else {
+      setSemanticResult(null);
+    }
+
     setIsAnalyzed(true);
   }, [sourceCode]);
 
   const handleClear = useCallback(() => {
     setSourceCode('');
     setLexemes([]);
+    setSyntaxResult(null);
     setIsAnalyzed(false);
-  }, []);
+    setSemanticResult(null);
+}, []);
 
   const handleInputChange = useCallback((e) => {
     setSourceCode(e.target.value);
     setIsAnalyzed(false);
-  }, []);
+    setSyntaxResult(null);
+    setSemanticResult(null);
+}, []);
 
   const handleFileUpload = useCallback((e) => {
     const file = e.target.files[0];
@@ -107,6 +131,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
       const text = evt.target.result;
       setSourceCode(text);
       setIsAnalyzed(false);
+      setSyntaxResult(null);
     };
     reader.readAsText(file);
     e.target.value = '';
@@ -208,6 +233,12 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     return sourceCode.split('\n').length;
   }, [sourceCode]);
 
+  const labelStyle = {
+    fontWeight: "bold",
+    fontSize: "1.1rem",
+    marginBlockEnd: "0.5rem"
+  };
+
   return (
     <div style={styles.page} className="lexer-page">
       <div className="container-flex header-group">
@@ -228,7 +259,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
         </div>
       </div>
 
-      <div className="container-flex main-container">
+      <div className="main-container">
         <CodeEditor
           gutterRef={gutterRef}
           lineCount={lineCount}
@@ -243,36 +274,51 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
           isAnalyzed={isAnalyzed}
           stats={stats}
         />
+        <div className='flex flex-col gap-8 md:flex-row'>
 
-        <div>
-          <TokenBreakdown
-            isAnalyzed={isAnalyzed}
-            lexemes={lexemes}
-            stats={stats}
-            setSelectedFilter={setSelectedFilter}
-            selectedFilter={selectedFilter}
-          />
+          {/* LEFT SECTION */}
+          <section className='flex-1'>
+            <h3 style={labelStyle}>Lexemes & Tokens</h3>
+            <TokenBreakdown
+              isAnalyzed={isAnalyzed}
+              lexemes={lexemes}
+              stats={stats}
+              setSelectedFilter={setSelectedFilter}
+              selectedFilter={selectedFilter}
+            />
 
-          <ResultsTable
-            isAnalyzed={isAnalyzed}
-            sourceCode={sourceCode}
-            handleAnalyze={handleAnalyze}
-            lexemes={lexemes}
-            filteredLexemes={filteredLexemes}
-            selectedFilter={selectedFilter}
-            getTokenColor={getTokenColor}
-            getTokenCategory={getTokenCategory}
-          />
+            <ResultsTable
+              isAnalyzed={isAnalyzed}
+              sourceCode={sourceCode}
+              handleAnalyze={handleAnalyze}
+              lexemes={lexemes}
+              filteredLexemes={filteredLexemes}
+              selectedFilter={selectedFilter}
+              getTokenColor={getTokenColor}
+              getTokenCategory={getTokenCategory}
+            />
 
-          <PlaintextOutput
-            isAnalyzed={isAnalyzed}
-            lexemes={lexemes}
-            filteredLexemes={filteredLexemes}
-            selectedFilter={selectedFilter}
-            handleCopy={handleCopy}
-            copyMessage={copyMessage}
-          />
+            <PlaintextOutput
+              isAnalyzed={isAnalyzed}
+              lexemes={lexemes}
+              filteredLexemes={filteredLexemes}
+              selectedFilter={selectedFilter}
+              handleCopy={handleCopy}
+              copyMessage={copyMessage}
+            />
+          </section>
+
+          {/* RIGHT SECTION */}
+          <section className='flex-1'>
+              <h3 style={labelStyle}>Syntax & Semantics</h3>
+              <OutputBox
+                syntaxResult={syntaxResult}
+                semanticResult={semanticResult}
+                isAnalyzed={isAnalyzed}
+              />
+          </section>
         </div>
+
       </div>
     </div>
   );
