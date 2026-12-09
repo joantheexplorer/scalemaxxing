@@ -205,6 +205,29 @@ function visitWeightAssignment(ctx, node) {
   }
 }
 
+// shared check para siguraduhin na tugma yung unit ng bagong value sa existing target variable
+function checkTargetUnitMatch(ctx, target, unit, node, isLink) {
+  if (target.kind === 'pure' && !isDimensionless(unit)) {
+    const msg = isLink
+      ? `Unit mismatch in '${node.operator}' link for pure variable '${node.target}': cannot bind '${formatUnitLabel(unit)}'.`
+      : `Pure variable '${node.target}' cannot be assigned dimensional unit '${formatUnitLabel(unit)}'.`;
+    ctx.recordError(node.line, node.col, msg);
+    return false;
+  }
+  if (!unitsEqual(target.unitMap, unit)) {
+    const context = isLink
+      ? `'${node.operator}' link for '${node.target}'`
+      : `'${node.operator}' assignment to '${node.target}'`;
+    ctx.recordError(
+      node.line,
+      node.col,
+      `Unit mismatch in ${context}: expected '${formatUnitLabel(target.unitMap)}', got '${formatUnitLabel(unit)}'.`
+    );
+    return false;
+  }
+  return true;
+}
+
 // bind (<=>) at flow (=>): scope-safe cycle check, target kind, at unit consistency
 function visitLinkStatement(ctx, node) {
   const kind = node.type === 'FlowStatement' ? 'flow' : 'bind';
@@ -234,22 +257,7 @@ function visitLinkStatement(ctx, node) {
       return;
     }
 
-    if (existing.kind === 'pure' && !isDimensionless(exprRes.unit)) {
-      ctx.recordError(
-        node.line,
-        node.col,
-        `Unit mismatch in '${node.operator}' link for pure variable '${node.target}': cannot bind '${formatUnitLabel(exprRes.unit)}'.`
-      );
-      return;
-    }
-    if (!unitsEqual(existing.unitMap, exprRes.unit)) {
-      ctx.recordError(
-        node.line,
-        node.col,
-        `Unit mismatch in '${node.operator}' link for '${node.target}': expected '${formatUnitLabel(existing.unitMap)}', got '${formatUnitLabel(exprRes.unit)}'.`
-      );
-      return;
-    }
+    if (!checkTargetUnitMatch(ctx, existing, exprRes.unit, node, true)) return;
 
     if (kind === 'flow') existing.isFlowTarget = true;
     ctx.registerLinkDeps(existing, depSymbols);
@@ -306,19 +314,7 @@ function visitAssignmentStatement(ctx, node) {
   }
 
   // siguraduhin na di nabago yung physical unit ng target pagkatapos ng assignment
-  if (target.kind === 'pure' && !isDimensionless(result.unit)) {
-    ctx.recordError(
-      node.line,
-      node.col,
-      `Pure variable '${node.target}' cannot be assigned dimensional unit '${formatUnitLabel(result.unit)}'.`
-    );
-  } else if (!unitsEqual(target.unitMap, result.unit)) {
-    ctx.recordError(
-      node.line,
-      node.col,
-      `Unit mismatch in '${op}' assignment to '${node.target}': expected '${formatUnitLabel(target.unitMap)}', got '${formatUnitLabel(result.unit)}'.`
-    );
-  }
+  checkTargetUnitMatch(ctx, target, result.unit, node, false);
 }
 
 // if / elif / else: sariling block scope bawat branch

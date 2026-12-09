@@ -33,6 +33,8 @@ function getTokenColor(token) {
     case Tokens.INDENT:
     case Tokens.DEDENT:
       return '#38bdf8';
+    case Tokens.ENDMARKER:
+      return '#e879f9';
     case Tokens.ERROR:
       return '#ff8a7a';
     default:
@@ -61,6 +63,8 @@ function getTokenCategory(token) {
     case Tokens.INDENT:
     case Tokens.DEDENT:
       return 'indentation';
+    case Tokens.ENDMARKER:
+      return 'endmarker';
     case Tokens.ERROR:
       return 'error';
     default:
@@ -145,6 +149,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     let operators = 0;
     let delimiters = 0;
     let newlines = 0;
+    let endmarkers = 0;
     let errors = 0;
 
     for (const lex of lexemes) {
@@ -155,6 +160,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
       else if (cat === 'operator') operators++;
       else if (cat === 'delimiter' || cat === 'indentation') delimiters++;
       else if (cat === 'newline') newlines++;
+      else if (cat === 'endmarker') endmarkers++;
       else if (cat === 'error') errors++;
     }
 
@@ -166,6 +172,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
       operators,
       delimiters,
       newlines,
+      endmarkers,
       errors,
     };
   }, [lexemes]);
