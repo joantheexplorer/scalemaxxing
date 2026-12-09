@@ -81,6 +81,16 @@ function TokenBreakdown({isAnalyzed, lexemes, stats, selectedFilter, setSelected
               Newlines ({stats.newlines})
             </button>
             <button
+              onClick={() => setSelectedFilter('endmarker')}
+              style={{
+                ...styles.filterPill,
+                ...(selectedFilter === 'endmarker' ? styles.filterPillActive : {}),
+                color: '#e879f9',
+              }}
+            >
+              Endmarker ({stats.endmarkers})
+            </button>
+            <button
               onClick={() => setSelectedFilter('error')}
               style={{
                 ...styles.filterPill,

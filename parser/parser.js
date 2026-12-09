@@ -102,9 +102,9 @@ export class SyntaxAnalyzer {
     this.errors = [];
   }
 
-  // basic token cursor helpers
+  // basic token cursor helpers (ENDMARKER ang tunay na dulo ng token stream)
   isAtEnd() {
-    return this.pos >= this.tokens.length;
+    return this.pos >= this.tokens.length || this.tokens[this.pos].token === Tokens.ENDMARKER;
   }
 
   peek(offset = 0) {
@@ -129,6 +129,14 @@ export class SyntaxAnalyzer {
   eofPosition() {
     const last = this.tokens[this.tokens.length - 1];
     if (!last) return { line: 1, col: 1 };
+    if (
+      last.token === Tokens.ENDMARKER ||
+      last.token === Tokens.NEWLINE ||
+      last.token === Tokens.INDENT ||
+      last.token === Tokens.DEDENT
+    ) {
+      return { line: last.line, col: last.col };
+    }
     return { line: last.line, col: last.col + String(last.value ?? '').length };
   }
 
@@ -222,6 +230,11 @@ export class SyntaxAnalyzer {
       this.skipNewlines();
     }
 
+    // i-consume yung trailing ENDMARKER pagkatapos ng lahat ng statements
+    if (this.check(Tokens.ENDMARKER)) {
+      this.pos++;
+    }
+
     if (this.errors.length > 0) {
       return { valid: false, ast: null, errors: this.errors };
     }
@@ -289,7 +302,7 @@ export class SyntaxAnalyzer {
   parseSmallStatement() {
     this.checkLexicalError();
     const tok = this.peek();
-    if (!tok) this.fail('Unexpected end of input.');
+    if (!tok || tok.token === Tokens.ENDMARKER) this.fail('Unexpected end of input.');
 
     if (tok.token === Tokens.KEYWORD) {
       switch (tok.value) {
@@ -681,7 +694,7 @@ export class SyntaxAnalyzer {
         if (!(err instanceof ParseSyncError)) throw err;
         this.synchronize(true);
       }
-      if (this.pos === posBefore) this.advance();
+      if (this.pos === posBefore && !this.isAtEnd()) this.advance();
       this.skipNewlines();
     }
 
@@ -993,7 +1006,16 @@ export class SyntaxAnalyzer {
   parseAtom() {
     this.checkLexicalError();
     const tok = this.peek();
-    if (!tok) this.fail('Expected expression.');
+    if (
+      !tok ||
+      tok.token === Tokens.ENDMARKER ||
+      tok.token === Tokens.NEWLINE ||
+      tok.token === Tokens.DEDENT ||
+      (tok.token === Tokens.DELIMITER &&
+        (tok.value === ')' || tok.value === ']' || tok.value === '}'))
+    ) {
+      this.fail('Expected expression.');
+    }
 
     if (this.isFStringStart()) {
       return this.parseFStringLiteral();

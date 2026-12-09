@@ -9,6 +9,7 @@ export const Tokens = Object.freeze({
   NEWLINE:       'NEWLINE',
   INDENT:        'INDENT',
   DEDENT:        'DEDENT',
+  ENDMARKER:     'ENDMARKER',
   ERROR:         'ERROR',
 
   PLUS_OPERATOR:                  'PLUS_OPERATOR',

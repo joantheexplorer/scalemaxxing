@@ -17,10 +17,8 @@ export const CharClasses = Object.freeze({
 
 export class LexicalAnalyzer {
   constructor(statement) {
-    this.input = statement || '';
-    if (this.input.charCodeAt(0) === 0xFEFF) {
-      this.input = this.input.slice(1);
-    }
+    // tanggalin yung utf-8 bom at i-normalize ang \r\n o \r papuntang \n bago mag-scan
+    this.input = (statement || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
     this.length = this.input.length;
     this.index = 0;
 
@@ -36,6 +34,7 @@ export class LexicalAnalyzer {
     this.indentStack = [0];
     this.atLineStart = true;
     this.hasTokensOnLine = false;
+    this.emittedEndmarker = false;
     this.pendingTokens = [];
 
     this.getChar();
@@ -51,12 +50,6 @@ export class LexicalAnalyzer {
       if (this.nextChar === '\n') {
         this.currentLine++;
         this.currentCol = 1;
-      } else if (this.nextChar === '\r') {
-        // Let the following \n increment the line on CRLF files
-        if (this.index >= this.length || this.input.charAt(this.index) !== '\n') {
-          this.currentLine++;
-          this.currentCol = 1;
-        }
       } else if (this.nextChar === '\t') {
         this.currentCol += 4;
       } else {
@@ -189,28 +182,20 @@ export class LexicalAnalyzer {
         this.getChar();
       }
 
-      // Skip blank and comment-only lines so they don't trigger INDENT/DEDENT
-      if (this.nextChar === '\n' || this.nextChar === '\r') {
-        if (this.nextChar === '\r' && this.peekChar() === '\n') {
-          this.getChar();
-        }
-        this.getChar();
-        this.atLineStart = true;
-        continue;
-      }
-
-      if (this.nextChar === '#' || (this.nextChar === '[' && this.peekChar() === '#')) {
+      // i-skip yung blank at comment-only lines para walang stray NEWLINE o INDENT/DEDENT
+      while (this.nextChar === '#' || (this.nextChar === '[' && this.peekChar() === '#')) {
         this.skipComment();
         if (this.pendingTokens.length > 0) {
           this.atLineStart = false;
-          break;
+          return;
         }
-        if (this.nextChar === '\n' || this.nextChar === '\r') {
-          if (this.nextChar === '\r' && this.peekChar() === '\n') {
-            this.getChar();
-          }
+        while (this.nextChar === ' ' || this.nextChar === '\t') {
           this.getChar();
         }
+      }
+
+      if (this.nextChar === '\n') {
+        this.getChar();
         this.atLineStart = true;
         continue;
       }
@@ -244,15 +229,12 @@ export class LexicalAnalyzer {
     while (this.charClass !== CharClasses.EOF) {
       if (this.nextChar === ' ' || this.nextChar === '\t') {
         this.getChar();
-      } else if (this.nextChar === '\n' || this.nextChar === '\r') {
+      } else if (this.nextChar === '\n') {
         if (this.hasTokensOnLine) {
           this.pendingTokens.push(
             createLexeme(Tokens.NEWLINE, 'NEWLINE', this.charLine, this.charCol)
           );
           this.hasTokensOnLine = false;
-        }
-        if (this.nextChar === '\r' && this.peekChar() === '\n') {
-          this.getChar();
         }
         this.atLineStart = true;
         this.getChar();
@@ -670,7 +652,7 @@ export class LexicalAnalyzer {
       return this.pendingTokens.shift();
     }
 
-    // Flush any remaining open indentation levels at EOF
+    // eof sequence: final NEWLINE pag may tokens sa linya, flush ng DEDENTs, tapos isang ENDMARKER
     if (this.charClass === CharClasses.EOF) {
       if (this.hasTokensOnLine) {
         this.hasTokensOnLine = false;
@@ -679,6 +661,10 @@ export class LexicalAnalyzer {
       if (this.indentStack.length > 1) {
         this.indentStack.pop();
         return createLexeme(Tokens.DEDENT, 'DEDENT', this.currentLine, 1);
+      }
+      if (!this.emittedEndmarker) {
+        this.emittedEndmarker = true;
+        return createLexeme(Tokens.ENDMARKER, 'ENDMARKER', this.currentLine, this.currentCol);
       }
       return null;
     }
@@ -705,11 +691,7 @@ export class LexicalAnalyzer {
 }
 
 export function analyze(statement) {
-  if (!statement || statement.length === 0) {
-    return [];
-  }
-
-  const lexer = new LexicalAnalyzer(statement);
+  const lexer = new LexicalAnalyzer(statement || '');
   const lexemes = [];
   let token = lexer.lex();
 

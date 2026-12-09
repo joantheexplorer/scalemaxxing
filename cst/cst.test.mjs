@@ -46,18 +46,27 @@ function assertParityAndLossless(source, label) {
   return { lexemes, astRes, cstRes };
 }
 
-test('Empty, whitespace-only, and comment-only inputs produce empty Program CST', () => {
+test('Empty, whitespace-only, and comment-only inputs produce Program CST with ENDMARKER only', () => {
   for (const src of ['', '   \n\t\n', '# just a comment\n#* block *#\n']) {
     const { cstRes } = assertParityAndLossless(src, 'empty/comment');
     assert.equal(cstRes.valid, true);
-    assert.deepEqual(cstRes.cst, {
-      kind: 'rule',
-      type: 'Program',
-      children: [],
-      start: null,
-      end: null,
-    });
+    assert.equal(cstRes.cst.kind, 'rule');
+    assert.equal(cstRes.cst.type, 'Program');
+    assert.equal(cstRes.cst.children.length, 1);
+    assert.equal(cstRes.cst.children[0].kind, 'token');
+    assert.equal(cstRes.cst.children[0].token, Tokens.ENDMARKER);
   }
+
+  // raw empty token array (walang ENDMARKER) ay valid empty Program pa rin
+  const rawEmpty = parseCST([]);
+  assert.equal(rawEmpty.valid, true);
+  assert.deepEqual(rawEmpty.cst, {
+    kind: 'rule',
+    type: 'Program',
+    children: [],
+    start: null,
+    end: null,
+  });
 });
 
 test('Contract parity & lossless token stream on all MOCK_*_RESULT payloads', () => {
@@ -349,6 +358,28 @@ test('formatCST renders readable tree output for valid CSTs and ErrorNodes', () 
   assert.ok(errTree.includes('WhenStatement'));
   assert.ok(errTree.includes("ErrorNode: Expected ':' after condition in 'when' statement."));
   assert.ok(errTree.includes('INDENT (2:1)'));
+  assert.ok(errTree.includes('ENDMARKER'));
+});
+
+// parity check sa invalid inputs at ENDMARKER bilang huling leaf ng Program
+test('AST and CST maintain exact error parity and trailing ENDMARKER on edge cases', () => {
+  const invalidCases = [
+    'print(',
+    'foo(',
+    'pure r = range(',
+    'pure r = range()',
+    'pure x =',
+    'dim l = 5 [m]\nl weight = -0.5',
+    'if a > 1:\n    x = 1\n  y = 2',
+  ];
+
+  for (const src of invalidCases) {
+    const { cstRes } = assertParityAndLossless(src, `invalid parity: ${src}`);
+    assert.equal(cstRes.valid, false);
+    const lastChild = cstRes.cst.children[cstRes.cst.children.length - 1];
+    assert.equal(lastChild.kind, 'token');
+    assert.equal(lastChild.token, Tokens.ENDMARKER);
+  }
 });
 
 console.log(`\nAll ${passed} CST tests passed.`);

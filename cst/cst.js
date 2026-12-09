@@ -1,4 +1,4 @@
-const LAYOUT_TOKENS = new Set(['NEWLINE', 'INDENT', 'DEDENT']);
+const LAYOUT_TOKENS = new Set(['NEWLINE', 'INDENT', 'DEDENT', 'ENDMARKER']);
 
 /**
  * Create a terminal CST node wrapping a single lexeme from the lexical analyzer.
