@@ -430,7 +430,15 @@ export class CSTParser {
   }
 
   parseArgListNode() {
-    if (this.check(Tokens.DELIMITER, ')')) return null;
+    const stopArgList =
+      this.isAtEnd() ||
+      this.check(Tokens.DELIMITER, ')') ||
+      this.check(Tokens.NEWLINE) ||
+      this.check(Tokens.DEDENT) ||
+      this.check(Tokens.DELIMITER, ';') ||
+      this.check(Tokens.DELIMITER, ']') ||
+      this.check(Tokens.DELIMITER, '}');
+    if (stopArgList) return null;
     const args = [this.parseExpression()];
     let count = 1;
     while (this.check(Tokens.DELIMITER, ',')) {
@@ -757,12 +765,12 @@ export class CSTParser {
     const argList = this.parseArgListNode();
     const argCount = argList ? argList._argCount : 0;
     if (argList) delete argList._argCount;
+    const close = this.consumeExpect(Tokens.DELIMITER, ')', "Expected ')' after 'range' arguments.");
 
     if (argCount < 1 || argCount > 3) {
       this.fail("'range(...)' expects between 1 and 3 arguments.");
     }
 
-    const close = this.consumeExpect(Tokens.DELIMITER, ')', "Expected ')' after 'range' arguments.");
     return CST.ruleNode('CallExpression', [rangeTok, open, argList, close]);
   }
 

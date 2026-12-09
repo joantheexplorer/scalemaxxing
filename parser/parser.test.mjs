@@ -312,4 +312,26 @@ test('Signed weight declarations parse while missing-dot weight assignment fails
   assert.ok(missingDot.errors[0].message.includes("Unexpected token 'weight'"));
 });
 
+test("Unclosed calls report missing ')' instead of unexpected NEWLINE", () => {
+  const unclosedPrint = parse(analyze('print('));
+  assert.equal(unclosedPrint.valid, false);
+  assert.equal(unclosedPrint.errors.length, 1);
+  assert.deepEqual(unclosedPrint.errors[0], {
+    line: 1,
+    col: 7,
+    message: "Expected ')' after 'print' arguments.",
+  });
+
+  const unclosedCall = parse(analyze('foo('));
+  assert.equal(unclosedCall.valid, false);
+  assert.equal(unclosedCall.errors[0].message, "Expected ')' after call arguments.");
+
+  const unclosedRange = parse(analyze('pure r = range('));
+  assert.equal(unclosedRange.valid, false);
+  assert.equal(unclosedRange.errors[0].message, "Expected ')' after 'range' arguments.");
+
+  const validEmptyPrint = parse(analyze('print()'));
+  assert.equal(validEmptyPrint.valid, true);
+});
+
 console.log(`\nAll ${passed} parser tests passed.`);
