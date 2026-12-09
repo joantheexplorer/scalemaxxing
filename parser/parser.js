@@ -483,7 +483,15 @@ export class SyntaxAnalyzer {
   // shared helper para sa comma-separated argument lists sa loob ng (...)
   parseArgList() {
     const args = [];
-    if (!this.check(Tokens.DELIMITER, ')')) {
+    const stopArgList =
+      this.isAtEnd() ||
+      this.check(Tokens.DELIMITER, ')') ||
+      this.check(Tokens.NEWLINE) ||
+      this.check(Tokens.DEDENT) ||
+      this.check(Tokens.DELIMITER, ';') ||
+      this.check(Tokens.DELIMITER, ']') ||
+      this.check(Tokens.DELIMITER, '}');
+    if (!stopArgList) {
       do {
         args.push(this.parseExpression());
       } while (this.match(Tokens.DELIMITER, ','));
@@ -756,12 +764,12 @@ export class SyntaxAnalyzer {
     const rangeTok = this.advance();
     this.expect(Tokens.DELIMITER, '(', "Expected '(' after 'range'.");
     const args = this.parseArgList();
+    this.expect(Tokens.DELIMITER, ')', "Expected ')' after 'range' arguments.");
 
     if (args.length < 1 || args.length > 3) {
       this.fail("'range(...)' expects between 1 and 3 arguments.");
     }
 
-    this.expect(Tokens.DELIMITER, ')', "Expected ')' after 'range' arguments.");
     return AST.callExpression(
       AST.identifier('range', rangeTok.line, rangeTok.col),
       args,
