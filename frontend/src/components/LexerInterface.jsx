@@ -2,6 +2,7 @@ import { useState, useCallback, useMemo, useRef } from 'react';
 import { analyze } from '@lexer/analyzer.js';
 import { Tokens } from '@lexer/tokens.js';
 import { parse } from '@parser/parser.js';
+import { analyzeSemantics } from '@semantic/analyzer.js';
 
 import '../styles/style.css';
 import styles from '../styles/inlineStyles';
@@ -36,6 +37,8 @@ function getTokenColor(token) {
     case Tokens.INDENT:
     case Tokens.DEDENT:
       return '#38bdf8';
+    case Tokens.ENDMARKER:
+      return '#e879f9';
     case Tokens.ERROR:
       return '#ff8a7a';
     default:
@@ -60,9 +63,12 @@ function getTokenCategory(token) {
     case Tokens.DELIMITER:
       return 'delimiter';
     case Tokens.NEWLINE:
+      return 'newline';
     case Tokens.INDENT:
     case Tokens.DEDENT:
       return 'indentation';
+    case Tokens.ENDMARKER:
+      return 'endmarker';
     case Tokens.ERROR:
       return 'error';
     default:
@@ -77,17 +83,28 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
   const [selectedFilter, setSelectedFilter] = useState('all');
   const [copyMessage, setCopyMessage] = useState('');
   const [syntaxResult, setSyntaxResult] = useState(null);
+  const [semanticResult, setSemanticResult] = useState(null);
 
   const textareaRef = useRef(null);
   const gutterRef = useRef(null);
 
   const handleAnalyze = useCallback(() => {
+    // Lexical Analysis
     const result = analyze(sourceCode);
 
     setLexemes(result);
 
+    // Syntax Analysis
     const parsedResult = parse(result);
     setSyntaxResult(parsedResult);
+
+    // Semantic Analysis
+    if (parsedResult.valid && parsedResult.ast) {
+      const semanticOutput = analyzeSemantics(parsedResult.ast);
+      setSemanticResult(semanticOutput);
+    } else {
+      setSemanticResult(null);
+    }
 
     setIsAnalyzed(true);
 }, [sourceCode]);
@@ -97,12 +114,14 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     setLexemes([]);
     setSyntaxResult(null);
     setIsAnalyzed(false);
+    setSemanticResult(null);
 }, []);
 
   const handleInputChange = useCallback((e) => {
     setSourceCode(e.target.value);
     setIsAnalyzed(false);
     setSyntaxResult(null);
+    setSemanticResult(null);
 }, []);
 
   const handleFileUpload = useCallback((e) => {
@@ -155,6 +174,8 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     let literals = 0;
     let operators = 0;
     let delimiters = 0;
+    let newlines = 0;
+    let endmarkers = 0;
     let errors = 0;
 
     for (const lex of lexemes) {
@@ -164,6 +185,8 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
       else if (cat === 'literal') literals++;
       else if (cat === 'operator') operators++;
       else if (cat === 'delimiter' || cat === 'indentation') delimiters++;
+      else if (cat === 'newline') newlines++;
+      else if (cat === 'endmarker') endmarkers++;
       else if (cat === 'error') errors++;
     }
 
@@ -174,6 +197,8 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
       literals,
       operators,
       delimiters,
+      newlines,
+      endmarkers,
       errors,
     };
   }, [lexemes]);
@@ -250,10 +275,10 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
           isAnalyzed={isAnalyzed}
           stats={stats}
         />
-        <div className='container-flex'>
+        <div className='flex flex-col gap-8 md:flex-row'>
 
           {/* LEFT SECTION */}
-          <section>
+          <section className='flex-1'>
             <h3 style={labelStyle}>Lexemes & Tokens</h3>
             <TokenBreakdown
               isAnalyzed={isAnalyzed}
@@ -285,15 +310,13 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
           </section>
 
           {/* RIGHT SECTION */}
-          <section className='flex flex-col gap-8'>
-            {/* SYNTAX ANALYSIS */}
-            <div>
+          <section className='flex-1'>
               <h3 style={labelStyle}>Syntax & Semantics</h3>
               <OutputBox
                 syntaxResult={syntaxResult}
+                semanticResult={semanticResult}
                 isAnalyzed={isAnalyzed}
               />
-            </div>
           </section>
         </div>
 

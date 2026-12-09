@@ -17,10 +17,8 @@ export const CharClasses = Object.freeze({
 
 export class LexicalAnalyzer {
   constructor(statement) {
-    this.input = statement || '';
-    if (this.input.charCodeAt(0) === 0xFEFF) {
-      this.input = this.input.slice(1);
-    }
+    // tanggalin yung utf-8 bom at i-normalize ang \r\n o \r papuntang \n bago mag-scan
+    this.input = (statement || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
     this.length = this.input.length;
     this.index = 0;
 
@@ -36,6 +34,7 @@ export class LexicalAnalyzer {
     this.indentStack = [0];
     this.atLineStart = true;
     this.hasTokensOnLine = false;
+    this.emittedEndmarker = false;
     this.pendingTokens = [];
 
     this.getChar();
@@ -51,12 +50,6 @@ export class LexicalAnalyzer {
       if (this.nextChar === '\n') {
         this.currentLine++;
         this.currentCol = 1;
-      } else if (this.nextChar === '\r') {
-        // Let the following \n increment the line on CRLF files
-        if (this.index >= this.length || this.input.charAt(this.index) !== '\n') {
-          this.currentLine++;
-          this.currentCol = 1;
-        }
       } else if (this.nextChar === '\t') {
         this.currentCol += 4;
       } else {
@@ -132,48 +125,35 @@ export class LexicalAnalyzer {
     }
   }
 
+  // laktawan yung multi-line block comment (#* ... *# o [# ... #]) at mag-error pag di naisara
+  skipBlockComment(openTag, closeFirst, closeSecond, startLine, startCol) {
+    this.getChar();
+    this.getChar();
+    while (this.charClass !== CharClasses.EOF) {
+      if (this.nextChar === closeFirst && this.peekChar() === closeSecond) {
+        this.getChar();
+        this.getChar();
+        return;
+      }
+      this.getChar();
+    }
+    this.pendingTokens.push(createLexeme(Tokens.ERROR, openTag, startLine, startCol));
+  }
+
   skipComment() {
     const startLine = this.charLine;
     const startCol = this.charCol;
 
     if (this.nextChar === '#') {
       if (this.peekChar() === '*') {
-        this.getChar();
-        this.getChar();
-        let isClosed = false;
-        while (this.charClass !== CharClasses.EOF) {
-          if (this.nextChar === '*' && this.peekChar() === '#') {
-            this.getChar();
-            this.getChar();
-            isClosed = true;
-            break;
-          }
-          this.getChar();
-        }
-        if (!isClosed) {
-          this.pendingTokens.push(createLexeme(Tokens.ERROR, '#*', startLine, startCol));
-        }
+        this.skipBlockComment('#*', '*', '#', startLine, startCol);
       } else {
         while (this.charClass !== CharClasses.EOF && this.nextChar !== '\n') {
           this.getChar();
         }
       }
     } else if (this.nextChar === '[' && this.peekChar() === '#') {
-      this.getChar();
-      this.getChar();
-      let isClosed = false;
-      while (this.charClass !== CharClasses.EOF) {
-        if (this.nextChar === '#' && this.peekChar() === ']') {
-          this.getChar();
-          this.getChar();
-          isClosed = true;
-          break;
-        }
-        this.getChar();
-      }
-      if (!isClosed) {
-        this.pendingTokens.push(createLexeme(Tokens.ERROR, '[#', startLine, startCol));
-      }
+      this.skipBlockComment('[#', '#', ']', startLine, startCol);
     }
   }
 
@@ -189,28 +169,20 @@ export class LexicalAnalyzer {
         this.getChar();
       }
 
-      // Skip blank and comment-only lines so they don't trigger INDENT/DEDENT
-      if (this.nextChar === '\n' || this.nextChar === '\r') {
-        if (this.nextChar === '\r' && this.peekChar() === '\n') {
-          this.getChar();
-        }
-        this.getChar();
-        this.atLineStart = true;
-        continue;
-      }
-
-      if (this.nextChar === '#' || (this.nextChar === '[' && this.peekChar() === '#')) {
+      // i-skip yung blank at comment-only lines para walang stray NEWLINE o INDENT/DEDENT
+      while (this.nextChar === '#' || (this.nextChar === '[' && this.peekChar() === '#')) {
         this.skipComment();
         if (this.pendingTokens.length > 0) {
           this.atLineStart = false;
-          break;
+          return;
         }
-        if (this.nextChar === '\n' || this.nextChar === '\r') {
-          if (this.nextChar === '\r' && this.peekChar() === '\n') {
-            this.getChar();
-          }
+        while (this.nextChar === ' ' || this.nextChar === '\t') {
           this.getChar();
         }
+      }
+
+      if (this.nextChar === '\n') {
+        this.getChar();
         this.atLineStart = true;
         continue;
       }
@@ -244,15 +216,12 @@ export class LexicalAnalyzer {
     while (this.charClass !== CharClasses.EOF) {
       if (this.nextChar === ' ' || this.nextChar === '\t') {
         this.getChar();
-      } else if (this.nextChar === '\n' || this.nextChar === '\r') {
+      } else if (this.nextChar === '\n') {
         if (this.hasTokensOnLine) {
           this.pendingTokens.push(
             createLexeme(Tokens.NEWLINE, 'NEWLINE', this.charLine, this.charCol)
           );
           this.hasTokensOnLine = false;
-        }
-        if (this.nextChar === '\r' && this.peekChar() === '\n') {
-          this.getChar();
         }
         this.atLineStart = true;
         this.getChar();
@@ -294,48 +263,49 @@ export class LexicalAnalyzer {
     return createLexeme(tokenType, value, this.tokenStartLine, this.tokenStartCol);
   }
 
+  consumeDigits() {
+    let count = 0;
+    while (this.charClass === CharClasses.DIGIT) {
+      this.addChar();
+      this.getChar();
+      count++;
+    }
+    return count;
+  }
+
+  // i-scan yung fractional digits pagkatapos ng '.' at mag-error pag may sobrang tuldok (e.g. 1.2.3)
+  consumeFractionalDigits() {
+    this.addChar();
+    this.getChar();
+    this.consumeDigits();
+    if (this.nextChar === '.') {
+      this.consumeInvalidNumericTail();
+      return false;
+    }
+    return true;
+  }
+
   numberAutomaton(startsWithDot = false) {
     let isFloat = startsWithDot;
     let hasLeadingZero = false;
 
     if (startsWithDot) {
-      this.addChar();
-      this.getChar();
-      while (this.charClass === CharClasses.DIGIT) {
-        this.addChar();
-        this.getChar();
-      }
-      if (this.nextChar === '.') {
-        this.consumeInvalidNumericTail();
+      if (!this.consumeFractionalDigits()) {
         return createLexeme(Tokens.ERROR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
     } else {
-      this.addChar();
-      this.getChar();
-      while (this.charClass === CharClasses.DIGIT) {
-        this.addChar();
-        this.getChar();
-      }
-
+      this.consumeDigits();
       hasLeadingZero = this.lexeme.length > 1 && this.lexeme.startsWith('0');
 
       if (this.nextChar === '.') {
         const charAfterDot = this.peekChar();
         if (charAfterDot >= '0' && charAfterDot <= '9') {
           isFloat = true;
-          this.addChar();
-          this.getChar();
-          while (this.charClass === CharClasses.DIGIT) {
-            this.addChar();
-            this.getChar();
-          }
-
-          if (this.nextChar === '.') {
-            this.consumeInvalidNumericTail();
+          if (!this.consumeFractionalDigits()) {
             return createLexeme(Tokens.ERROR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
           }
         } else {
-          // Reject trailing dot with no fractional digits (e.g. 10., 10.weight, 10..5)
+          // bawal trailing dot na walang digits pagkatapos (e.g. 10., 10.weight, 10..5)
           while (this.nextChar === '.') {
             this.addChar();
             this.getChar();
@@ -354,27 +324,20 @@ export class LexicalAnalyzer {
         this.getChar();
       }
 
-      let expDigits = 0;
-      while (this.charClass === CharClasses.DIGIT) {
-        this.addChar();
-        this.getChar();
-        expDigits++;
-      }
-
-      if (expDigits === 0) {
+      if (this.consumeDigits() === 0) {
         return createLexeme(Tokens.ERROR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
 
       isFloat = true;
 
-      // Exponents must be integers (reject e.g. 1e2.5)
+      // integer lang dapat ang exponent (bawal e.g. 1e2.5)
       if (this.nextChar === '.') {
         this.consumeInvalidNumericTail();
         return createLexeme(Tokens.ERROR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
     }
 
-    // Rule d: identifiers cannot start with a digit (e.g. 123var, 10x)
+    // bawal magsimula ng identifier sa digit (e.g. 123var, 10x)
     if (this.charClass === CharClasses.LETTER) {
       while (this.charClass === CharClasses.LETTER || this.charClass === CharClasses.DIGIT) {
         this.addChar();
@@ -449,7 +412,7 @@ export class LexicalAnalyzer {
           this.getChar();
           isClosed = true;
           break;
-        } else if (this.nextChar === '\n' || this.nextChar === '\r') {
+        } else if (this.nextChar === '\n') {
           break;
         } else {
           this.addChar();
@@ -618,7 +581,7 @@ export class LexicalAnalyzer {
         return createLexeme(Tokens.NOT_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
 
-      // Isolated from other delimiters so only '.' followed by a digit starts a float
+      // hiwalay sa ibang delimiters para '.' na sinusundan ng digit lang ang maging float
       case '.': {
         const charAfterDot = this.peekChar();
         if (charAfterDot >= '0' && charAfterDot <= '9') {
@@ -670,7 +633,7 @@ export class LexicalAnalyzer {
       return this.pendingTokens.shift();
     }
 
-    // Flush any remaining open indentation levels at EOF
+    // eof sequence: final NEWLINE pag may tokens sa linya, flush ng DEDENTs, tapos isang ENDMARKER
     if (this.charClass === CharClasses.EOF) {
       if (this.hasTokensOnLine) {
         this.hasTokensOnLine = false;
@@ -679,6 +642,10 @@ export class LexicalAnalyzer {
       if (this.indentStack.length > 1) {
         this.indentStack.pop();
         return createLexeme(Tokens.DEDENT, 'DEDENT', this.currentLine, 1);
+      }
+      if (!this.emittedEndmarker) {
+        this.emittedEndmarker = true;
+        return createLexeme(Tokens.ENDMARKER, 'ENDMARKER', this.currentLine, this.currentCol);
       }
       return null;
     }
@@ -705,11 +672,7 @@ export class LexicalAnalyzer {
 }
 
 export function analyze(statement) {
-  if (!statement || statement.length === 0) {
-    return [];
-  }
-
-  const lexer = new LexicalAnalyzer(statement);
+  const lexer = new LexicalAnalyzer(statement || '');
   const lexemes = [];
   let token = lexer.lex();
 

@@ -71,6 +71,26 @@ function TokenBreakdown({isAnalyzed, lexemes, stats, selectedFilter, setSelected
               Delimiters ({stats.delimiters})
             </button>
             <button
+              onClick={() => setSelectedFilter('newline')}
+              style={{
+                ...styles.filterPill,
+                ...(selectedFilter === 'newline' ? styles.filterPillActive : {}),
+                color: '#38bdf8',
+              }}
+            >
+              Newlines ({stats.newlines})
+            </button>
+            <button
+              onClick={() => setSelectedFilter('endmarker')}
+              style={{
+                ...styles.filterPill,
+                ...(selectedFilter === 'endmarker' ? styles.filterPillActive : {}),
+                color: '#e879f9',
+              }}
+            >
+              Endmarker ({stats.endmarkers})
+            </button>
+            <button
               onClick={() => setSelectedFilter('error')}
               style={{
                 ...styles.filterPill,

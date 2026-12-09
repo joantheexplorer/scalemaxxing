@@ -122,8 +122,10 @@ test('Operator precedence and unit parentheses are preserved', () => {
   assert.equal(unitFlat.unit, 'kg/m*s^2');
 });
 
-test('Empty input returns empty Program AST', () => {
+test('Empty and comment-only input returns empty Program AST', () => {
   assert.deepEqual(parse([]), { valid: true, ast: { type: 'Program', body: [] }, errors: [] });
+  assert.deepEqual(parse(analyze('')), { valid: true, ast: { type: 'Program', body: [] }, errors: [] });
+  assert.deepEqual(parse(analyze('# comment only')), { valid: true, ast: { type: 'Program', body: [] }, errors: [] });
 });
 
 // check ng mga valid .xx sample files sa tests/
@@ -296,6 +298,61 @@ test('Noise words (dimension, binding, snapshot, whenever) parse cleanly', () =>
   assert.equal(res.ast.body[2].value.callee.name, 'snap');
   assert.equal(res.ast.body[3].type, 'WhenStatement');
   assert.equal(res.ast.body[4].type, 'HaltStatement');
+});
+
+// signed weight declaration at invalid missing-dot weight syntax
+test('Signed weight declarations parse while missing-dot weight assignment fails syntax', () => {
+  const signed = parse(analyze('weight l = -0.5\nweight m = +1.5'));
+  assert.equal(signed.valid, true);
+  assert.equal(signed.ast.body[0].type, 'WeightDeclaration');
+  assert.equal(signed.ast.body[0].value.type, 'UnaryExpression');
+  assert.equal(signed.ast.body[0].value.operator, '-');
+  assert.equal(signed.ast.body[1].value.operator, '+');
+
+  const missingDot = parse(analyze('dim l = 5 [m]\nl weight = -0.5'));
+  assert.equal(missingDot.valid, false);
+  assert.ok(missingDot.errors[0].message.includes("Unexpected token 'weight'"));
+});
+
+test("Unclosed calls report missing ')' instead of unexpected NEWLINE", () => {
+  const unclosedPrint = parse(analyze('print('));
+  assert.equal(unclosedPrint.valid, false);
+  assert.equal(unclosedPrint.errors.length, 1);
+  assert.deepEqual(unclosedPrint.errors[0], {
+    line: 1,
+    col: 7,
+    message: "Expected ')' after 'print' arguments.",
+  });
+
+  const unclosedCall = parse(analyze('foo('));
+  assert.equal(unclosedCall.valid, false);
+  assert.equal(unclosedCall.errors[0].message, "Expected ')' after call arguments.");
+
+  const unclosedRange = parse(analyze('pure r = range('));
+  assert.equal(unclosedRange.valid, false);
+  assert.equal(unclosedRange.errors[0].message, "Expected ')' after 'range' arguments.");
+
+  const validEmptyPrint = parse(analyze('print()'));
+  assert.equal(validEmptyPrint.valid, true);
+});
+
+// missing-expression errors ay dapat malinis na 'Expected expression.' (hindi Unexpected token ENDMARKER)
+test('Missing expressions report clean Expected expression error instead of ENDMARKER', () => {
+  for (const src of ['pure x =', 'bind a <=>', 'snap()', 'when (): print(1)']) {
+    const res = parse(analyze(src));
+    assert.equal(res.valid, false, `Expected failure for: ${src}`);
+    assert.equal(res.errors[0].message, 'Expected expression.');
+  }
+
+  // direct ENDMARKER pagkatapos ng '=' ay dapat 'Expected expression.' din
+  const eofExpr = parse([
+    { token: 'KEYWORD', value: 'pure', line: 1, col: 1 },
+    { token: 'IDENTIFIER', value: 'x', line: 1, col: 6 },
+    { token: 'ASSIGNMENT_OPERATOR', value: '=', line: 1, col: 8 },
+    { token: 'ENDMARKER', value: 'ENDMARKER', line: 1, col: 9 },
+  ]);
+  assert.equal(eofExpr.valid, false);
+  assert.equal(eofExpr.errors[0].message, 'Expected expression.');
 });
 
 console.log(`\nAll ${passed} parser tests passed.`);

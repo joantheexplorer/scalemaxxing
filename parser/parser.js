@@ -102,9 +102,9 @@ export class SyntaxAnalyzer {
     this.errors = [];
   }
 
-  // basic token cursor helpers
+  // basic token cursor helpers (ENDMARKER ang tunay na dulo ng token stream)
   isAtEnd() {
-    return this.pos >= this.tokens.length;
+    return this.pos >= this.tokens.length || this.tokens[this.pos].token === Tokens.ENDMARKER;
   }
 
   peek(offset = 0) {
@@ -129,6 +129,14 @@ export class SyntaxAnalyzer {
   eofPosition() {
     const last = this.tokens[this.tokens.length - 1];
     if (!last) return { line: 1, col: 1 };
+    if (
+      last.token === Tokens.ENDMARKER ||
+      last.token === Tokens.NEWLINE ||
+      last.token === Tokens.INDENT ||
+      last.token === Tokens.DEDENT
+    ) {
+      return { line: last.line, col: last.col };
+    }
     return { line: last.line, col: last.col + String(last.value ?? '').length };
   }
 
@@ -192,19 +200,34 @@ export class SyntaxAnalyzer {
     }
   }
 
+  // shared statement step na may lexical error handling at panic-mode recovery
+  parseRecoveredStatement(target, stopDelimiters = null, stopOnBracket = false) {
+    if (this.check(Tokens.ERROR)) {
+      const errTok = this.advance();
+      this.recordError(errTok.line, errTok.col, describeLexicalError(errTok));
+      this.skipNewlines();
+      return;
+    }
+
+    const posBefore = this.pos;
+    try {
+      target.push(...this.parseStatement(stopDelimiters));
+    } catch (err) {
+      if (!(err instanceof ParseSyncError)) throw err;
+      this.synchronize(stopOnBracket);
+    }
+    if (stopOnBracket && this.pos === posBefore && !this.isAtEnd()) {
+      this.advance();
+    }
+    this.skipNewlines();
+  }
+
   // main entry point na nagpa-parse ng buong program hanggang eof
   parse() {
     const body = [];
     this.skipNewlines();
 
     while (!this.isAtEnd()) {
-      if (this.check(Tokens.ERROR)) {
-        const errTok = this.advance();
-        this.recordError(errTok.line, errTok.col, describeLexicalError(errTok));
-        this.skipNewlines();
-        continue;
-      }
-
       if (this.check(Tokens.DEDENT)) {
         const tok = this.advance();
         this.recordError(tok.line, tok.col, 'Unexpected dedent.');
@@ -212,14 +235,12 @@ export class SyntaxAnalyzer {
         continue;
       }
 
-      // i-parse yung statement at mag-recover pag may syntax error para makuha lahat ng errors
-      try {
-        body.push(...this.parseStatement());
-      } catch (err) {
-        if (!(err instanceof ParseSyncError)) throw err;
-        this.synchronize();
-      }
-      this.skipNewlines();
+      this.parseRecoveredStatement(body);
+    }
+
+    // i-consume yung trailing ENDMARKER pagkatapos ng lahat ng statements
+    if (this.check(Tokens.ENDMARKER)) {
+      this.pos++;
     }
 
     if (this.errors.length > 0) {
@@ -289,7 +310,7 @@ export class SyntaxAnalyzer {
   parseSmallStatement() {
     this.checkLexicalError();
     const tok = this.peek();
-    if (!tok) this.fail('Unexpected end of input.');
+    if (!tok || tok.token === Tokens.ENDMARKER) this.fail('Unexpected end of input.');
 
     if (tok.token === Tokens.KEYWORD) {
       switch (tok.value) {
@@ -399,12 +420,18 @@ export class SyntaxAnalyzer {
     return items;
   }
 
-  // parse ng weight declaration (e.g. weight w = 0.8)
+  // tanggapin yung optional +/- sign sa weight declaration para sa semantic check mahuli yung negative
   parseWeightDeclaration() {
     const kw = this.advance();
     const idTok = this.expect(Tokens.IDENTIFIER, null, "Expected identifier in 'weight' declaration.");
     this.expect(Tokens.ASSIGNMENT_OPERATOR, null, "Expected '=' after identifier in 'weight' declaration.");
-    const numNode = this.parseNumberLiteral();
+    let numNode;
+    if (this.check(Tokens.PLUS_OPERATOR) || this.check(Tokens.MINUS_OPERATOR)) {
+      const op = this.advance();
+      numNode = AST.unaryExpression(op.value, this.parseNumberLiteral(), true, op.line, op.col);
+    } else {
+      numNode = this.parseNumberLiteral();
+    }
     return AST.weightDeclaration(idTok.value, numNode, kw.line, kw.col);
   }
 
@@ -477,7 +504,7 @@ export class SyntaxAnalyzer {
   // shared helper para sa comma-separated argument lists sa loob ng (...)
   parseArgList() {
     const args = [];
-    if (!this.check(Tokens.DELIMITER, ')')) {
+    if (!this.isAtStatementEnd([')', ';', ']', '}'])) {
       do {
         args.push(this.parseExpression());
       } while (this.match(Tokens.DELIMITER, ','));
@@ -534,6 +561,7 @@ export class SyntaxAnalyzer {
     while (i < body.length) {
       const ch = body[i];
 
+      // hanapin yung closing brace at siguraduhin na single identifier lang yung nasa loob
       if (ch === '{') {
         const close = body.indexOf('}', i + 1);
         if (close === -1) {
@@ -614,19 +642,7 @@ export class SyntaxAnalyzer {
     this.skipNewlines();
 
     while (!this.isAtEnd() && !this.check(Tokens.DEDENT)) {
-      if (this.check(Tokens.ERROR)) {
-        const errTok = this.advance();
-        this.recordError(errTok.line, errTok.col, describeLexicalError(errTok));
-        this.skipNewlines();
-        continue;
-      }
-      try {
-        stmts.push(...this.parseStatement());
-      } catch (err) {
-        if (!(err instanceof ParseSyncError)) throw err;
-        this.synchronize();
-      }
-      this.skipNewlines();
+      this.parseRecoveredStatement(stmts);
     }
 
     if (stmts.length === 0) {
@@ -653,21 +669,7 @@ export class SyntaxAnalyzer {
         }
         break;
       }
-      if (this.check(Tokens.ERROR)) {
-        const errTok = this.advance();
-        this.recordError(errTok.line, errTok.col, describeLexicalError(errTok));
-        this.skipNewlines();
-        continue;
-      }
-      const posBefore = this.pos;
-      try {
-        body.push(...this.parseStatement([closeDelim]));
-      } catch (err) {
-        if (!(err instanceof ParseSyncError)) throw err;
-        this.synchronize(true);
-      }
-      if (this.pos === posBefore) this.advance();
-      this.skipNewlines();
+      this.parseRecoveredStatement(body, [closeDelim], true);
     }
 
     if (body.length === 0) {
@@ -686,15 +688,7 @@ export class SyntaxAnalyzer {
       this.match(Tokens.NEWLINE);
       return;
     }
-    if (this.match(Tokens.NEWLINE)) return;
-    if (
-      this.isAtEnd() ||
-      this.check(Tokens.DEDENT) ||
-      this.check(Tokens.DELIMITER, ']') ||
-      this.check(Tokens.DELIMITER, '}')
-    ) {
-      return;
-    }
+    if (this.match(Tokens.NEWLINE) || this.isAtStatementEnd([']', '}'])) return;
 
     this.checkLexicalError();
     const tok = this.peek();
@@ -749,12 +743,12 @@ export class SyntaxAnalyzer {
     const rangeTok = this.advance();
     this.expect(Tokens.DELIMITER, '(', "Expected '(' after 'range'.");
     const args = this.parseArgList();
+    this.expect(Tokens.DELIMITER, ')', "Expected ')' after 'range' arguments.");
 
     if (args.length < 1 || args.length > 3) {
       this.fail("'range(...)' expects between 1 and 3 arguments.");
     }
 
-    this.expect(Tokens.DELIMITER, ')', "Expected ')' after 'range' arguments.");
     return AST.callExpression(
       AST.identifier('range', rangeTok.line, rangeTok.col),
       args,
@@ -772,6 +766,7 @@ export class SyntaxAnalyzer {
     let iterable;
     this.checkLexicalError();
 
+    // tanggapin yung range(), string literal, o identifier bilang iterable sa for header
     if (this.check(Tokens.KEYWORD, 'range')) {
       iterable = this.parseRangeCall();
     } else if (this.check(Tokens.STRING_LIT)) {
@@ -977,7 +972,9 @@ export class SyntaxAnalyzer {
   parseAtom() {
     this.checkLexicalError();
     const tok = this.peek();
-    if (!tok) this.fail('Expected expression.');
+    if (this.isAtStatementEnd([')', ']', '}'])) {
+      this.fail('Expected expression.');
+    }
 
     if (this.isFStringStart()) {
       return this.parseFStringLiteral();
