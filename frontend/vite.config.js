@@ -18,6 +18,7 @@ export default defineConfig({
       '@lexer': path.resolve(__dirname, '../lexer'),
       '@parser': path.resolve(__dirname, '../parser'),
       '@semantic': path.resolve(__dirname, '../semantic'),
+      '@cst': path.resolve(__dirname, '../cst'),
     },
   },
   server: {

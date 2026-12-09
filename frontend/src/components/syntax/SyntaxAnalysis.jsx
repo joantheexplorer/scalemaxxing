@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import ASTViewer from './ASTViewer';
+import ParseTreeViewer from './ParseTreeViewer';
 
-export default function SyntaxAnalysis({ syntaxResult, isAnalyzed }) {
+export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed }) {
     const [view, setView] = useState('ast');
 
 	// PAG EMPTY PALANG INPUT
@@ -78,14 +79,10 @@ export default function SyntaxAnalysis({ syntaxResult, isAnalyzed }) {
             </div>
 
             {/* Output */}
-            {valid ? (
-                view === 'ast' ? (
-                    <ASTViewer ast={ast} />
-                ) : (
-                    <div className="text-sm text-gray-400  py-6 text-center">
-                        Parse Tree generation has not been implemented yet.
-                    </div>
-                )
+            {view === 'parseTree' ? (
+                <ParseTreeViewer cst={cstResult?.cst} valid={valid} />
+            ) : valid ? (
+                <ASTViewer ast={ast} />
             ) : (
                 <div className="flex flex-col gap-3">
                     <p className="text-sm font-semibold text-(--font-clr)/60">
