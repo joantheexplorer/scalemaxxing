@@ -200,19 +200,34 @@ export class SyntaxAnalyzer {
     }
   }
 
+  // shared statement step na may lexical error handling at panic-mode recovery
+  parseRecoveredStatement(target, stopDelimiters = null, stopOnBracket = false) {
+    if (this.check(Tokens.ERROR)) {
+      const errTok = this.advance();
+      this.recordError(errTok.line, errTok.col, describeLexicalError(errTok));
+      this.skipNewlines();
+      return;
+    }
+
+    const posBefore = this.pos;
+    try {
+      target.push(...this.parseStatement(stopDelimiters));
+    } catch (err) {
+      if (!(err instanceof ParseSyncError)) throw err;
+      this.synchronize(stopOnBracket);
+    }
+    if (stopOnBracket && this.pos === posBefore && !this.isAtEnd()) {
+      this.advance();
+    }
+    this.skipNewlines();
+  }
+
   // main entry point na nagpa-parse ng buong program hanggang eof
   parse() {
     const body = [];
     this.skipNewlines();
 
     while (!this.isAtEnd()) {
-      if (this.check(Tokens.ERROR)) {
-        const errTok = this.advance();
-        this.recordError(errTok.line, errTok.col, describeLexicalError(errTok));
-        this.skipNewlines();
-        continue;
-      }
-
       if (this.check(Tokens.DEDENT)) {
         const tok = this.advance();
         this.recordError(tok.line, tok.col, 'Unexpected dedent.');
@@ -220,14 +235,7 @@ export class SyntaxAnalyzer {
         continue;
       }
 
-      // i-parse yung statement at mag-recover pag may syntax error para makuha lahat ng errors
-      try {
-        body.push(...this.parseStatement());
-      } catch (err) {
-        if (!(err instanceof ParseSyncError)) throw err;
-        this.synchronize();
-      }
-      this.skipNewlines();
+      this.parseRecoveredStatement(body);
     }
 
     // i-consume yung trailing ENDMARKER pagkatapos ng lahat ng statements
@@ -496,15 +504,7 @@ export class SyntaxAnalyzer {
   // shared helper para sa comma-separated argument lists sa loob ng (...)
   parseArgList() {
     const args = [];
-    const stopArgList =
-      this.isAtEnd() ||
-      this.check(Tokens.DELIMITER, ')') ||
-      this.check(Tokens.NEWLINE) ||
-      this.check(Tokens.DEDENT) ||
-      this.check(Tokens.DELIMITER, ';') ||
-      this.check(Tokens.DELIMITER, ']') ||
-      this.check(Tokens.DELIMITER, '}');
-    if (!stopArgList) {
+    if (!this.isAtStatementEnd([')', ';', ']', '}'])) {
       do {
         args.push(this.parseExpression());
       } while (this.match(Tokens.DELIMITER, ','));
@@ -642,19 +642,7 @@ export class SyntaxAnalyzer {
     this.skipNewlines();
 
     while (!this.isAtEnd() && !this.check(Tokens.DEDENT)) {
-      if (this.check(Tokens.ERROR)) {
-        const errTok = this.advance();
-        this.recordError(errTok.line, errTok.col, describeLexicalError(errTok));
-        this.skipNewlines();
-        continue;
-      }
-      try {
-        stmts.push(...this.parseStatement());
-      } catch (err) {
-        if (!(err instanceof ParseSyncError)) throw err;
-        this.synchronize();
-      }
-      this.skipNewlines();
+      this.parseRecoveredStatement(stmts);
     }
 
     if (stmts.length === 0) {
@@ -681,21 +669,7 @@ export class SyntaxAnalyzer {
         }
         break;
       }
-      if (this.check(Tokens.ERROR)) {
-        const errTok = this.advance();
-        this.recordError(errTok.line, errTok.col, describeLexicalError(errTok));
-        this.skipNewlines();
-        continue;
-      }
-      const posBefore = this.pos;
-      try {
-        body.push(...this.parseStatement([closeDelim]));
-      } catch (err) {
-        if (!(err instanceof ParseSyncError)) throw err;
-        this.synchronize(true);
-      }
-      if (this.pos === posBefore && !this.isAtEnd()) this.advance();
-      this.skipNewlines();
+      this.parseRecoveredStatement(body, [closeDelim], true);
     }
 
     if (body.length === 0) {
@@ -714,15 +688,7 @@ export class SyntaxAnalyzer {
       this.match(Tokens.NEWLINE);
       return;
     }
-    if (this.match(Tokens.NEWLINE)) return;
-    if (
-      this.isAtEnd() ||
-      this.check(Tokens.DEDENT) ||
-      this.check(Tokens.DELIMITER, ']') ||
-      this.check(Tokens.DELIMITER, '}')
-    ) {
-      return;
-    }
+    if (this.match(Tokens.NEWLINE) || this.isAtStatementEnd([']', '}'])) return;
 
     this.checkLexicalError();
     const tok = this.peek();
@@ -1006,14 +972,7 @@ export class SyntaxAnalyzer {
   parseAtom() {
     this.checkLexicalError();
     const tok = this.peek();
-    if (
-      !tok ||
-      tok.token === Tokens.ENDMARKER ||
-      tok.token === Tokens.NEWLINE ||
-      tok.token === Tokens.DEDENT ||
-      (tok.token === Tokens.DELIMITER &&
-        (tok.value === ')' || tok.value === ']' || tok.value === '}'))
-    ) {
+    if (this.isAtStatementEnd([')', ']', '}'])) {
       this.fail('Expected expression.');
     }
 

@@ -125,48 +125,35 @@ export class LexicalAnalyzer {
     }
   }
 
+  // laktawan yung multi-line block comment (#* ... *# o [# ... #]) at mag-error pag di naisara
+  skipBlockComment(openTag, closeFirst, closeSecond, startLine, startCol) {
+    this.getChar();
+    this.getChar();
+    while (this.charClass !== CharClasses.EOF) {
+      if (this.nextChar === closeFirst && this.peekChar() === closeSecond) {
+        this.getChar();
+        this.getChar();
+        return;
+      }
+      this.getChar();
+    }
+    this.pendingTokens.push(createLexeme(Tokens.ERROR, openTag, startLine, startCol));
+  }
+
   skipComment() {
     const startLine = this.charLine;
     const startCol = this.charCol;
 
     if (this.nextChar === '#') {
       if (this.peekChar() === '*') {
-        this.getChar();
-        this.getChar();
-        let isClosed = false;
-        while (this.charClass !== CharClasses.EOF) {
-          if (this.nextChar === '*' && this.peekChar() === '#') {
-            this.getChar();
-            this.getChar();
-            isClosed = true;
-            break;
-          }
-          this.getChar();
-        }
-        if (!isClosed) {
-          this.pendingTokens.push(createLexeme(Tokens.ERROR, '#*', startLine, startCol));
-        }
+        this.skipBlockComment('#*', '*', '#', startLine, startCol);
       } else {
         while (this.charClass !== CharClasses.EOF && this.nextChar !== '\n') {
           this.getChar();
         }
       }
     } else if (this.nextChar === '[' && this.peekChar() === '#') {
-      this.getChar();
-      this.getChar();
-      let isClosed = false;
-      while (this.charClass !== CharClasses.EOF) {
-        if (this.nextChar === '#' && this.peekChar() === ']') {
-          this.getChar();
-          this.getChar();
-          isClosed = true;
-          break;
-        }
-        this.getChar();
-      }
-      if (!isClosed) {
-        this.pendingTokens.push(createLexeme(Tokens.ERROR, '[#', startLine, startCol));
-      }
+      this.skipBlockComment('[#', '#', ']', startLine, startCol);
     }
   }
 
@@ -276,48 +263,49 @@ export class LexicalAnalyzer {
     return createLexeme(tokenType, value, this.tokenStartLine, this.tokenStartCol);
   }
 
+  consumeDigits() {
+    let count = 0;
+    while (this.charClass === CharClasses.DIGIT) {
+      this.addChar();
+      this.getChar();
+      count++;
+    }
+    return count;
+  }
+
+  // i-scan yung fractional digits pagkatapos ng '.' at mag-error pag may sobrang tuldok (e.g. 1.2.3)
+  consumeFractionalDigits() {
+    this.addChar();
+    this.getChar();
+    this.consumeDigits();
+    if (this.nextChar === '.') {
+      this.consumeInvalidNumericTail();
+      return false;
+    }
+    return true;
+  }
+
   numberAutomaton(startsWithDot = false) {
     let isFloat = startsWithDot;
     let hasLeadingZero = false;
 
     if (startsWithDot) {
-      this.addChar();
-      this.getChar();
-      while (this.charClass === CharClasses.DIGIT) {
-        this.addChar();
-        this.getChar();
-      }
-      if (this.nextChar === '.') {
-        this.consumeInvalidNumericTail();
+      if (!this.consumeFractionalDigits()) {
         return createLexeme(Tokens.ERROR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
     } else {
-      this.addChar();
-      this.getChar();
-      while (this.charClass === CharClasses.DIGIT) {
-        this.addChar();
-        this.getChar();
-      }
-
+      this.consumeDigits();
       hasLeadingZero = this.lexeme.length > 1 && this.lexeme.startsWith('0');
 
       if (this.nextChar === '.') {
         const charAfterDot = this.peekChar();
         if (charAfterDot >= '0' && charAfterDot <= '9') {
           isFloat = true;
-          this.addChar();
-          this.getChar();
-          while (this.charClass === CharClasses.DIGIT) {
-            this.addChar();
-            this.getChar();
-          }
-
-          if (this.nextChar === '.') {
-            this.consumeInvalidNumericTail();
+          if (!this.consumeFractionalDigits()) {
             return createLexeme(Tokens.ERROR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
           }
         } else {
-          // Reject trailing dot with no fractional digits (e.g. 10., 10.weight, 10..5)
+          // bawal trailing dot na walang digits pagkatapos (e.g. 10., 10.weight, 10..5)
           while (this.nextChar === '.') {
             this.addChar();
             this.getChar();
@@ -336,27 +324,20 @@ export class LexicalAnalyzer {
         this.getChar();
       }
 
-      let expDigits = 0;
-      while (this.charClass === CharClasses.DIGIT) {
-        this.addChar();
-        this.getChar();
-        expDigits++;
-      }
-
-      if (expDigits === 0) {
+      if (this.consumeDigits() === 0) {
         return createLexeme(Tokens.ERROR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
 
       isFloat = true;
 
-      // Exponents must be integers (reject e.g. 1e2.5)
+      // integer lang dapat ang exponent (bawal e.g. 1e2.5)
       if (this.nextChar === '.') {
         this.consumeInvalidNumericTail();
         return createLexeme(Tokens.ERROR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
     }
 
-    // Rule d: identifiers cannot start with a digit (e.g. 123var, 10x)
+    // bawal magsimula ng identifier sa digit (e.g. 123var, 10x)
     if (this.charClass === CharClasses.LETTER) {
       while (this.charClass === CharClasses.LETTER || this.charClass === CharClasses.DIGIT) {
         this.addChar();
@@ -431,7 +412,7 @@ export class LexicalAnalyzer {
           this.getChar();
           isClosed = true;
           break;
-        } else if (this.nextChar === '\n' || this.nextChar === '\r') {
+        } else if (this.nextChar === '\n') {
           break;
         } else {
           this.addChar();
@@ -600,7 +581,7 @@ export class LexicalAnalyzer {
         return createLexeme(Tokens.NOT_OPERATOR, this.lexeme, this.tokenStartLine, this.tokenStartCol);
       }
 
-      // Isolated from other delimiters so only '.' followed by a digit starts a float
+      // hiwalay sa ibang delimiters para '.' na sinusundan ng digit lang ang maging float
       case '.': {
         const charAfterDot = this.peekChar();
         if (charAfterDot >= '0' && charAfterDot <= '9') {

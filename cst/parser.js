@@ -43,10 +43,7 @@ function describeLexicalError(tok) {
   return `Unexpected lexical token '${val}'.`;
 }
 
-/**
- * Pragmatic recursive-descent CST parser consuming lexer tokens while preserving
- * every concrete token (including punctuation, layout tokens, and ErrorNodes).
- */
+// recursive-descent cst parser na nagpapanatili ng lahat ng tokens at ErrorNodes
 export class CSTParser {
   constructor(lexemes) {
     this.tokens = Array.isArray(lexemes) ? lexemes : [];
@@ -148,20 +145,48 @@ export class CSTParser {
     }
   }
 
+  // shared statement step na nagtatago ng ErrorNode at nagre-recover pag may lexical/syntax error
+  parseRecoveredStatement(children, stopDelimiters = null, stopOnBracket = false) {
+    if (this.check(Tokens.ERROR)) {
+      const errTok = this.advance();
+      const msg = describeLexicalError(errTok);
+      this.recordError(errTok.line, errTok.col, msg);
+      children.push(CST.errorNode(msg, [CST.tokenNode(errTok)]));
+      this.consumeNewlines(children);
+      return false;
+    }
+
+    const startPos = this.pos;
+    const errIdx = this.errors.length;
+    let parsedValid = false;
+    try {
+      const stmt = this.parseStatement(stopDelimiters);
+      if (stmt) {
+        children.push(stmt);
+        parsedValid = true;
+      }
+    } catch (err) {
+      if (!(err instanceof ParseSyncError)) throw err;
+      this.synchronize(stopOnBracket);
+      if (stopOnBracket && this.pos === startPos && !this.isAtEnd()) {
+        this.advance();
+      }
+      const recovered = this.tokens.slice(startPos, this.pos).map(CST.tokenNode);
+      const primaryErr = this.errors[errIdx] || {
+        ...this.currentPosition(),
+        message: 'Syntax error.',
+      };
+      children.push(CST.errorNode(primaryErr.message, recovered, primaryErr));
+    }
+    this.consumeNewlines(children);
+    return parsedValid;
+  }
+
   parse() {
     const children = [];
     this.consumeNewlines(children);
 
     while (!this.isAtEnd()) {
-      if (this.check(Tokens.ERROR)) {
-        const errTok = this.advance();
-        const msg = describeLexicalError(errTok);
-        this.recordError(errTok.line, errTok.col, msg);
-        children.push(CST.errorNode(msg, [CST.tokenNode(errTok)]));
-        this.consumeNewlines(children);
-        continue;
-      }
-
       if (this.check(Tokens.DEDENT)) {
         const tok = this.advance();
         const msg = 'Unexpected dedent.';
@@ -171,21 +196,7 @@ export class CSTParser {
         continue;
       }
 
-      const startPos = this.pos;
-      const errIdx = this.errors.length;
-      try {
-        children.push(this.parseStatement());
-      } catch (err) {
-        if (!(err instanceof ParseSyncError)) throw err;
-        this.synchronize();
-        const recovered = this.tokens.slice(startPos, this.pos).map(CST.tokenNode);
-        const primaryErr = this.errors[errIdx] || {
-          ...this.currentPosition(),
-          message: 'Syntax error.',
-        };
-        children.push(CST.errorNode(primaryErr.message, recovered, primaryErr));
-      }
-      this.consumeNewlines(children);
+      this.parseRecoveredStatement(children);
     }
 
     // i-attach yung ENDMARKER bilang huling terminal leaf ng Program node
@@ -443,16 +454,11 @@ export class CSTParser {
     return base;
   }
 
+  // ibalik parehong ArgumentList node at bilang ng arguments nang walang node mutation
   parseArgListNode() {
-    const stopArgList =
-      this.isAtEnd() ||
-      this.check(Tokens.DELIMITER, ')') ||
-      this.check(Tokens.NEWLINE) ||
-      this.check(Tokens.DEDENT) ||
-      this.check(Tokens.DELIMITER, ';') ||
-      this.check(Tokens.DELIMITER, ']') ||
-      this.check(Tokens.DELIMITER, '}');
-    if (stopArgList) return null;
+    if (this.isAtStatementEnd([')', ';', ']', '}'])) {
+      return { node: null, count: 0 };
+    }
     const args = [this.parseExpression()];
     let count = 1;
     while (this.check(Tokens.DELIMITER, ',')) {
@@ -460,16 +466,13 @@ export class CSTParser {
       args.push(this.parseExpression());
       count++;
     }
-    const listNode = CST.ruleNode('ArgumentList', args);
-    listNode._argCount = count;
-    return listNode;
+    return { node: CST.ruleNode('ArgumentList', args), count };
   }
 
   parsePrintStatement() {
     const kw = this.consumeToken();
     const open = this.consumeExpect(Tokens.DELIMITER, '(', "Expected '(' after 'print'.");
-    const argList = this.parseArgListNode();
-    if (argList) delete argList._argCount;
+    const { node: argList } = this.parseArgListNode();
     const close = this.consumeExpect(Tokens.DELIMITER, ')', "Expected ')' after 'print' arguments.");
     return CST.ruleNode('PrintStatement', [kw, open, argList, close]);
   }
@@ -587,34 +590,7 @@ export class CSTParser {
     let validStmtCount = 0;
 
     while (!this.isAtEnd() && !this.check(Tokens.DEDENT)) {
-      if (this.check(Tokens.ERROR)) {
-        const errTok = this.advance();
-        const msg = describeLexicalError(errTok);
-        this.recordError(errTok.line, errTok.col, msg);
-        children.push(CST.errorNode(msg, [CST.tokenNode(errTok)]));
-        this.consumeNewlines(children);
-        continue;
-      }
-
-      const startPos = this.pos;
-      const errIdx = this.errors.length;
-      try {
-        const stmt = this.parseStatement();
-        if (stmt) {
-          children.push(stmt);
-          validStmtCount++;
-        }
-      } catch (err) {
-        if (!(err instanceof ParseSyncError)) throw err;
-        this.synchronize();
-        const recovered = this.tokens.slice(startPos, this.pos).map(CST.tokenNode);
-        const primaryErr = this.errors[errIdx] || {
-          ...this.currentPosition(),
-          message: 'Syntax error.',
-        };
-        children.push(CST.errorNode(primaryErr.message, recovered, primaryErr));
-      }
-      this.consumeNewlines(children);
+      if (this.parseRecoveredStatement(children)) validStmtCount++;
     }
 
     if (validStmtCount === 0) {
@@ -652,37 +628,7 @@ export class CSTParser {
         break;
       }
 
-      if (this.check(Tokens.ERROR)) {
-        const errTok = this.advance();
-        const msg = describeLexicalError(errTok);
-        this.recordError(errTok.line, errTok.col, msg);
-        children.push(CST.errorNode(msg, [CST.tokenNode(errTok)]));
-        this.consumeNewlines(children);
-        continue;
-      }
-
-      const startPos = this.pos;
-      const errIdx = this.errors.length;
-      try {
-        const stmt = this.parseStatement([closeDelim]);
-        if (stmt) {
-          children.push(stmt);
-          validStmtCount++;
-        }
-      } catch (err) {
-        if (!(err instanceof ParseSyncError)) throw err;
-        this.synchronize(true);
-        if (this.pos === startPos && !this.isAtEnd()) {
-          this.advance();
-        }
-        const recovered = this.tokens.slice(startPos, this.pos).map(CST.tokenNode);
-        const primaryErr = this.errors[errIdx] || {
-          ...this.currentPosition(),
-          message: 'Syntax error.',
-        };
-        children.push(CST.errorNode(primaryErr.message, recovered, primaryErr));
-      }
-      this.consumeNewlines(children);
+      if (this.parseRecoveredStatement(children, [closeDelim], true)) validStmtCount++;
     }
 
     if (validStmtCount === 0) {
@@ -709,12 +655,7 @@ export class CSTParser {
       parentChildren.push(this.consumeToken());
       return;
     }
-    if (
-      this.isAtEnd() ||
-      this.check(Tokens.DEDENT) ||
-      this.check(Tokens.DELIMITER, ']') ||
-      this.check(Tokens.DELIMITER, '}')
-    ) {
+    if (this.isAtStatementEnd([']', '}'])) {
       return;
     }
 
@@ -776,9 +717,7 @@ export class CSTParser {
   parseRangeCall() {
     const rangeTok = this.consumeToken();
     const open = this.consumeExpect(Tokens.DELIMITER, '(', "Expected '(' after 'range'.");
-    const argList = this.parseArgListNode();
-    const argCount = argList ? argList._argCount : 0;
-    if (argList) delete argList._argCount;
+    const { node: argList, count: argCount } = this.parseArgListNode();
     const close = this.consumeExpect(Tokens.DELIMITER, ')', "Expected ')' after 'range' arguments.");
 
     if (argCount < 1 || argCount > 3) {
@@ -992,14 +931,7 @@ export class CSTParser {
   parseAtom() {
     this.checkLexicalError();
     const tok = this.peek();
-    if (
-      !tok ||
-      tok.token === Tokens.ENDMARKER ||
-      tok.token === Tokens.NEWLINE ||
-      tok.token === Tokens.DEDENT ||
-      (tok.token === Tokens.DELIMITER &&
-        (tok.value === ')' || tok.value === ']' || tok.value === '}'))
-    ) {
+    if (this.isAtStatementEnd([')', ']', '}'])) {
       this.fail('Expected expression.');
     }
 
@@ -1039,8 +971,7 @@ export class CSTParser {
       const nameNode = this.parseName();
       if (this.check(Tokens.DELIMITER, '(')) {
         const open = this.consumeToken();
-        const argList = this.parseArgListNode();
-        if (argList) delete argList._argCount;
+        const { node: argList } = this.parseArgListNode();
         const close = this.consumeExpect(Tokens.DELIMITER, ')', "Expected ')' after call arguments.");
         return CST.ruleNode('CallExpression', [nameNode, open, argList, close]);
       }

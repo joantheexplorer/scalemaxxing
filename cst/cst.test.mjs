@@ -162,7 +162,7 @@ test('Pragmatic CST omits empty pass-through precedence wrappers', () => {
   assert.equal(pureDecl.type, 'PureDeclaration');
   const declarator = pureDecl.children[1];
   assert.equal(declarator.type, 'PureDeclarator');
-  // [IDENTIFIER('k'), ASSIGNMENT_OPERATOR('='), Literal] — no Expression/Or/And/... wrapper!
+  // direktang [IDENTIFIER('k'), ASSIGNMENT_OPERATOR('='), Literal] na walang sobrang wrapper nodes
   assert.equal(declarator.children.length, 3);
   assert.equal(declarator.children[2].type, 'Literal');
   assert.equal(declarator.children[2].children[0].value, '3');
@@ -335,7 +335,7 @@ test('ErrorNode recovery preserves all tokens on lexical, syntax, f-string, rang
     assert.ok(errNodes.length >= 1, `Expected at least 1 ErrorNode for: ${src}`);
   }
 
-  // Stray top-level DEDENT edge case
+  // sobrang top-level DEDENT edge case
   const strayDedent = [
     { token: Tokens.DEDENT, value: 'DEDENT', line: 1, col: 1 },
   ];

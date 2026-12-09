@@ -1,8 +1,6 @@
 const LAYOUT_TOKENS = new Set(['NEWLINE', 'INDENT', 'DEDENT', 'ENDMARKER']);
 
-/**
- * Create a terminal CST node wrapping a single lexeme from the lexical analyzer.
- */
+// terminal cst node para sa isang lexeme galing lexer
 export function tokenNode(lexeme) {
   const valueLen = LAYOUT_TOKENS.has(lexeme.token) ? 0 : String(lexeme.value ?? '').length;
   return {
@@ -16,9 +14,7 @@ export function tokenNode(lexeme) {
   };
 }
 
-/**
- * Compute the bounding source span across a list of CST children.
- */
+// kunin yung start at end span mula sa mga child nodes
 function computeSpan(children) {
   let firstStart = null;
   let lastEnd = null;
@@ -33,9 +29,7 @@ function computeSpan(children) {
   return { start: firstStart, end: lastEnd };
 }
 
-/**
- * Create a non-terminal grammar rule CST node.
- */
+// non-terminal grammar rule node ng cst
 export function ruleNode(type, children = []) {
   const filtered = children.filter(Boolean);
   const { start, end } = computeSpan(filtered);
@@ -48,9 +42,7 @@ export function ruleNode(type, children = []) {
   };
 }
 
-/**
- * Create an error CST node preserving recovered tokens or a fallback position.
- */
+// error cst node na nagtatago ng recovered tokens o fallback position
 export function errorNode(message, children = [], fallbackPos = null) {
   const filtered = children.filter(Boolean);
   const span = computeSpan(filtered);
@@ -65,9 +57,7 @@ export function errorNode(message, children = [], fallbackPos = null) {
   };
 }
 
-/**
- * Collect all terminal lexemes from a CST in pre-order (lossless stream check).
- */
+// kolektahin lahat ng terminal tokens in pre-order para sa lossless check
 export function collectTokens(node, out = []) {
   if (!node) return out;
   if (node.kind === 'token') {
@@ -105,9 +95,7 @@ function formatNodeLabel(node) {
   return `${node.type}${formatSpan(node)}`;
 }
 
-/**
- * Render a CST into a deterministic human-readable box-drawing tree string.
- */
+// i-render yung cst bilang readable box-drawing tree string
 export function formatCST(node) {
   if (!node) return '';
   const lines = [formatNodeLabel(node)];
