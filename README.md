@@ -2,7 +2,7 @@
 
 ScaleMAXXING is a unit-aware programming language built by PPL Group 4 :) Physical units like meters, seconds, and kilograms are tracked by the language, and variables can be linked with one-way flows (`=>`) or two-way constraints (`<=>`) so dependent values stay in sync.
 
-Right now the repo has the Phase 1 Lexical Analyzer (Sebesta Chapter 4, Method 2 programmed DFA), the Phase 2 Syntax Analyzer (`parser/`), and a Vite + React web interface for testing code and inspecting tokens.
+Right now the repo has the Phase 1 Lexical Analyzer (Sebesta Chapter 4, Method 2 programmed DFA), the Phase 2 Syntax Analyzer (`parser/`), a separate Pragmatic Concrete Syntax Tree module (`cst/`), the Phase 3 Semantic Analyzer (`semantic/`), and a Vite + React web interface for testing code and inspecting tokens.
 
 ## Folder Structure
 
@@ -10,6 +10,8 @@ Right now the repo has the Phase 1 Lexical Analyzer (Sebesta Chapter 4, Method 2
 scalemaxxing/
 ├── lexer/          # Lexer implementation (analyzer.js, tokens.js)
 ├── parser/         # Syntax analyzer & AST (parser.js, ast.js, parser.test.mjs)
+├── cst/            # Pragmatic Concrete Syntax Tree (cst.js, parser.js, cli.mjs, cst.test.mjs, README.md)
+├── semantic/       # Semantic analyzer (unit algebra, scope & link checks)
 ├── frontend/       # Vite + React UI
 ├── tests/          # Sample ScaleMAXXING (.xx) test files
 ├── docs/           # Compiler output contract & team workflow guide
@@ -21,6 +23,7 @@ scalemaxxing/
 
 - [Contributing Guide](docs/CONTRIBUTING.md) - local setup, `main`/`dev` branch rules, and PR workflow
 - [Compiler Output Contract](docs/COMPILER_CONTRACT.md) - JSON format for `analyze()`, `parse()`, and `analyzeSemantics()`
+- [CST Module Guide](cst/README.md) - Pragmatic CST schema, API, and CLI inspection helper (`node cst/cli.mjs`)
 
 ## What the Lexer Handles
 

@@ -57,6 +57,7 @@ function getTokenCategory(token) {
     case Tokens.DELIMITER:
       return 'delimiter';
     case Tokens.NEWLINE:
+      return 'newline';
     case Tokens.INDENT:
     case Tokens.DEDENT:
       return 'indentation';
@@ -143,6 +144,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     let literals = 0;
     let operators = 0;
     let delimiters = 0;
+    let newlines = 0;
     let errors = 0;
 
     for (const lex of lexemes) {
@@ -152,6 +154,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
       else if (cat === 'literal') literals++;
       else if (cat === 'operator') operators++;
       else if (cat === 'delimiter' || cat === 'indentation') delimiters++;
+      else if (cat === 'newline') newlines++;
       else if (cat === 'error') errors++;
     }
 
@@ -162,6 +165,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
       literals,
       operators,
       delimiters,
+      newlines,
       errors,
     };
   }, [lexemes]);
