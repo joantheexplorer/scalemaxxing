@@ -42,6 +42,7 @@ export const MOCK_VALID_RESULT = {
     { token: 'MULTIPLICATION_OPERATOR', value: '*', line: 6, col: 30 },
     { token: 'IDENTIFIER', value: 'scaleFactor', line: 6, col: 32 },
     { token: 'NEWLINE', value: 'NEWLINE', line: 6, col: 43 },
+    { token: 'ENDMARKER', value: 'ENDMARKER', line: 6, col: 43 },
   ],
   syntax: {
     valid: true,
@@ -159,6 +160,7 @@ export const MOCK_SYNTAX_ERROR_RESULT = {
     { token: 'DELIMITER', value: ')', line: 3, col: 33 },
     { token: 'NEWLINE', value: 'NEWLINE', line: 3, col: 34 },
     { token: 'DEDENT', value: 'DEDENT', line: 3, col: 1 },
+    { token: 'ENDMARKER', value: 'ENDMARKER', line: 3, col: 34 },
   ],
   syntax: {
     valid: false,
@@ -203,6 +205,7 @@ export const MOCK_SEMANTIC_ERROR_RESULT = {
     { token: 'PLUS_OPERATOR', value: '+', line: 3, col: 27 },
     { token: 'IDENTIFIER', value: 'elapsed', line: 3, col: 29 },
     { token: 'NEWLINE', value: 'NEWLINE', line: 3, col: 36 },
+    { token: 'ENDMARKER', value: 'ENDMARKER', line: 3, col: 36 },
   ],
   syntax: {
     valid: true,

@@ -583,6 +583,21 @@ const TEST_CASES = [
     expectValid: false,
     expectErrorIncludes: "'range()' arguments must be 'int', got 'bool'",
   },
+  {
+    name: 'Multi-line when [...] and halt {...} blocks pass full pipeline with ENDMARKER',
+    source: [
+      'dim temp = 100 [K]',
+      'when (temp > 80 [K]) [',
+      '    pure flag = True',
+      '    print(flag)',
+      ']',
+      'halt {',
+      '    pure done = 1',
+      '    print(done)',
+      '}',
+    ].join('\n'),
+    expectValid: true,
+  },
 ];
 
 let passed = 0;
