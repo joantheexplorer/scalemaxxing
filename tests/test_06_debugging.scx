@@ -1,0 +1,29 @@
+# 1. Unit & Dimension Errors
+#dim x = 1[s], y = 1[m]
+#x += y
+
+# 2. Declaration, Binding & Weight Errors
+#weight bad_w = x + 1
+#weight bad_w2 = "high"
+#weight bad_w3 = -1
+#dim = 10 [m]
+#pure = 42
+
+# 3. Link & Assignment 
+#bind wrong_dir <=> a * w
+#flow wrong_dir <=> x / y
+
+# 4. Blocks and Indent
+#pure a = 1, b = 1
+
+#when(a > 1):
+#	print(a)
+#		print(a)
+#if(a > 1): print(a) print(b)
+
+#for i in range("string"): print(a)
+
+# 5. Variable Scope
+#if(a > 1):
+#	pure c = 1
+#print(c)	

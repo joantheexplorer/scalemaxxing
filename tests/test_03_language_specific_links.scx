@@ -1,5 +1,11 @@
 # Test 03: Language-Specific Links and Reactive Constructs
 # Bidirectional constraint binding
+dim length = 1[m], width = 1[m]
+dim mass = 1[g], velocity = 1[m/s]
+dim distance = 1[m], duration = 1[s]
+dim x= 1[m], y = 1[m]
+bind coordinates <=> x/y
+
 bind area <=> length * width
 bind momentum <=> mass * velocity
 
@@ -18,4 +24,3 @@ pure staticArea = snap(area)
 # Manual compiler synchronization trigger
 emit(area)
 emit(velocity)
-
