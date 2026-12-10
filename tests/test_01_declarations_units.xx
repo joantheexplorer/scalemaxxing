@@ -21,7 +21,7 @@ pure zeroIndex = 0;
 
 # Scientific notation literals with dimensional units
 dim wavelength = 1.5e-6 [m]
-pure speedOfLight = 3e8 [m/s]
+pure speedOfLight = 3e8
 pure planckConstant = 6.626e-34
 dim microMass = 1.5e-6 [kg]
 pure largeScale = 1.25E+5
