@@ -2,7 +2,11 @@ import { useState } from 'react';
 import ASTViewer from './ASTViewer';
 import ParseTreeViewer from './ParseTreeViewer';
 
+<<<<<<< HEAD
 export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed }) {
+=======
+export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed, onJumpToError }) {
+>>>>>>> 2c7035179d7e9ec858be44d3680147de1648f8a6
     const [view, setView] = useState('ast');
 
 	// PAG EMPTY PALANG INPUT
@@ -22,6 +26,8 @@ export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed }) 
     }
 
     const { valid, ast, errors } = syntaxResult;
+    // display 1 error at a time
+    const displayedErrors = errors.slice(0, 1);
 
 	// RESULT/OUTPUT  
     return (
@@ -89,13 +95,16 @@ export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed }) 
                         Error Details
                     </p>
 
-                    {errors.map((error, index) => (
-                        <div
+                    {displayedErrors.map((error, index) => (
+                        <button
+                            type="button"
                             key={index}
-                            className="border border-red-500/30 bg-red-500/10 rounded-md p-3!"
+                            onClick={() => onJumpToError?.(error)}
+                            title="Jump to this error in the editor"
+                            className="w-full!  text-left! border border-red-500/30! bg-red-500/10! hover:bg-red-500/15! rounded-md p-3! cursor-pointer!"
                         >
-                            <div className="flex justify-between gap-3! flex-wrap">
-                                <span className="text-red-400 text-sm font-semibold">
+                            <div className="flex justify-between items-center gap-3! flex-wrap mr-2!">
+                                <span className="text-red-400! text-sm font-semibold">
                                     Error {index + 1}
                                 </span>
 
@@ -104,10 +113,10 @@ export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed }) 
                                 </span>
                             </div>
 
-                            <p className="text-sm text-(--font-clr)/60 mt-2!">
+                            <p className="text-sm items-center text-(--font-clr)/60!">
                                 {error.message}
                             </p>
-                        </div>
+                        </button>
                     ))}
                 </div>
             )}
