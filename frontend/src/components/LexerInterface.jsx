@@ -146,11 +146,37 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     e.target.value = '';
   }, []);
 
-  const handleScroll = useCallback((e) => {
-    if (gutterRef.current) {
-      gutterRef.current.scrollTop = e.target.scrollTop;
-    }
+  const handleJumpToError = useCallback((error) => {
+    const textarea = textareaRef.current;
+    if (!textarea || !error) return;
+
+    const targetLine = Math.max(1, Number(error.line) || 1);
+    const targetColumn = Math.max(1, Number(error.col) || 1);
+
+    const lines = textarea.value.split('\n');
+
+    const lineIndex = Math.min(targetLine - 1, lines.length - 1);
+    const currentLine = lines[lineIndex];
+
+    // Calculate the character offset at the beginning of the target line.
+    const lineStart = lines
+      .slice(0, lineIndex)
+      .reduce((total, line) => total + line.length + 1, 0);
+
+    // Prevent the cursor from exceeding the line's length.
+    const columnOffset = Math.min(targetColumn - 1, currentLine.length);
+
+    const position = lineStart + columnOffset;
+
+    textarea.focus();
+    textarea.setSelectionRange(position, position);
+
+    // Scroll to the target line.
+    textarea.scrollTop = lineIndex * 24;
+
   }, []);
+
+  const handleScroll = useCallback(() => {}, []);
 
   const handleKeyDown = useCallback(
     (e) => {
@@ -282,6 +308,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
           handleClear={handleClear}
           isAnalyzed={isAnalyzed}
           stats={stats}
+          errors={isAnalyzed ? (syntaxResult?.errors || []) : []}
         />
         <div className='flex flex-col gap-8 md:flex-row'>
 
@@ -325,6 +352,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
                 cstResult={cstResult}
                 semanticResult={semanticResult}
                 isAnalyzed={isAnalyzed}
+                onJumpToError={handleJumpToError}
               />
           </section>
         </div>

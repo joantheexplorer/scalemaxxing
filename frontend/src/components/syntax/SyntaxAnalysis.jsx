@@ -2,7 +2,7 @@ import { useState } from 'react';
 import ASTViewer from './ASTViewer';
 import ParseTreeViewer from './ParseTreeViewer';
 
-export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed }) {
+export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed, onJumpToError }) {
     const [view, setView] = useState('ast');
 
 	// PAG EMPTY PALANG INPUT
@@ -90,12 +90,15 @@ export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed }) 
                     </p>
 
                     {errors.map((error, index) => (
-                        <div
+                        <button
+                            type="button"
                             key={index}
-                            className="border border-red-500/30 bg-red-500/10 rounded-md p-3!"
+                            onClick={() => onJumpToError?.(error)}
+                            title="Jump to this error in the editor"
+                            className="w-full!  text-left! border border-red-500/30! bg-red-500/10! hover:bg-red-500/15! rounded-md p-3! cursor-pointer!"
                         >
-                            <div className="flex justify-between gap-3! flex-wrap">
-                                <span className="text-red-400 text-sm font-semibold">
+                            <div className="flex justify-between items-center gap-3! flex-wrap mr-2!">
+                                <span className="text-red-400! text-sm font-semibold">
                                     Error {index + 1}
                                 </span>
 
@@ -104,10 +107,10 @@ export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed }) 
                                 </span>
                             </div>
 
-                            <p className="text-sm text-(--font-clr)/60 mt-2!">
+                            <p className="text-sm items-center text-(--font-clr)/60!">
                                 {error.message}
                             </p>
-                        </div>
+                        </button>
                     ))}
                 </div>
             )}
