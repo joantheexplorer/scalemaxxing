@@ -93,6 +93,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
   const handleAnalyze = useCallback(() => {
     // Lexical Analysis
     const result = analyze(sourceCode);
+
     setLexemes(result);
 
     // Syntax Analysis
@@ -111,7 +112,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     }
 
     setIsAnalyzed(true);
-  }, [sourceCode]);
+}, [sourceCode]);
 
   const handleClear = useCallback(() => {
     setSourceCode('');
