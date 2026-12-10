@@ -38,6 +38,12 @@ export default function SemanticAnalysis({
 
     const { valid, symbolTable = [], errors = [] } = semantics;
 
+    // Show one error at a time: the first one. Once it is fixed and the code
+    // is analyzed again, the next remaining error (if any) takes its place.
+    const displayedErrors = errors.slice(0, 1);
+    const totalErrors = errors.length;
+    const hiddenErrors = totalErrors - displayedErrors.length;
+
     return (
         <div className="flex flex-col gap-5">
 
@@ -55,7 +61,9 @@ export default function SemanticAnalysis({
                     <p className="text-xs text-gray-500 mt-1!">
                         {valid
                             ? 'No semantic errors were found.'
-                            : `${errors.length} error(s) encountered during semantic analysis.`}
+                            : totalErrors === 1
+                                ? '1 error encountered during semantic analysis.'
+                                : `${totalErrors} errors encountered during semantic analysis. Showing the first one only.`}
                     </p>
                 </div>
 
@@ -136,27 +144,36 @@ export default function SemanticAnalysis({
                     </p>
                 </div>
 
-                {errors.length > 0 ? (
-                    errors.map((error, index) => (
-                        <div
-                            key={index}
-                            className="border border-red-500/30 bg-red-500/10 rounded-md p-3!"
-                        >
-                            <div className="flex justify-between gap-3 flex-wrap">
-                                <span className="text-red-400 text-sm font-semibold">
-                                    Error {index + 1}
-                                </span>
+                {displayedErrors.length > 0 ? (
+                    <>
+                        {displayedErrors.map((error, index) => (
+                            <div
+                                key={index}
+                                className="border border-red-500/30 bg-red-500/10 rounded-md p-3!"
+                            >
+                                <div className="flex justify-between gap-3 flex-wrap">
+                                    <span className="text-red-400 text-sm font-semibold">
+                                        Error {index + 1} of {totalErrors}
+                                    </span>
 
-                                <span className="text-xs text-gray-500">
-                                    Line {error.line}, Column {error.col}
-                                </span>
+                                    <span className="text-xs text-gray-500">
+                                        Line {error.line}, Column {error.col}
+                                    </span>
+                                </div>
+
+                                <p className="text-sm text-(--font-clr)/80 mt-2!">
+                                    {error.message}
+                                </p>
                             </div>
+                        ))}
 
-                            <p className="text-sm text-(--font-clr)/80 mt-2!">
-                                {error.message}
+                        {hiddenErrors > 0 && (
+                            <p className="text-xs text-gray-500">
+                                {hiddenErrors} more {hiddenErrors === 1 ? 'error is' : 'errors are'} hidden.
+                                Fix this one and click Analyze to see the next.
                             </p>
-                        </div>
-                    ))
+                        )}
+                    </>
                 ) : (
                     <p className="text-sm text-green-400">
                         No semantic errors found.

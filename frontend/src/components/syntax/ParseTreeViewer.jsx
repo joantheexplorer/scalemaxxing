@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { formatCST } from '@cst/cst.js';
 import ParseTreeNode from './ParseTreeNode';
+import { keepFirstError } from './errorUtils';
 
-// Trees up to this many nodes open fully by default; bigger ones open two levels
 const AUTO_OPEN_LIMIT = 80;
 
 function countNodes(node, totals = { rules: 0, tokens: 0, errors: 0 }) {
@@ -21,13 +21,15 @@ function countNodes(node, totals = { rules: 0, tokens: 0, errors: 0 }) {
 const actionButton =
     'text-xs! px-2.5! py-1! rounded-md! bg-white/5! border-white/10!';
 
-export default function ParseTreeViewer({ cst, valid }) {
+export default function ParseTreeViewer({ cst, valid, totalErrors }) {
     const [mode, setMode] = useState('auto'); // 'auto' | 'all' | 'none'
     const [version, setVersion] = useState(0); // bump to re-apply expand / collapse
     const [showLayout, setShowLayout] = useState(true);
     const [copyMessage, setCopyMessage] = useState('');
 
-    const totals = useMemo(() => countNodes(cst), [cst]);
+    // Only the first ErrorNode stays red; the rest are hidden until it is fixed.
+    const { tree, errorCount } = useMemo(() => keepFirstError(cst), [cst]);
+    const totals = useMemo(() => countNodes(tree), [tree]);
 
     if (!cst) {
         return (
@@ -38,6 +40,8 @@ export default function ParseTreeViewer({ cst, valid }) {
     }
 
     const totalNodes = totals.rules + totals.tokens + totals.errors;
+    const allErrors = Math.max(totalErrors ?? 0, errorCount);
+    const hiddenErrors = Math.max(0, allErrors - totals.errors);
 
     const isOpen = (depth) => {
         if (mode === 'all') return true;
@@ -52,7 +56,7 @@ export default function ParseTreeViewer({ cst, valid }) {
 
     const handleCopy = async () => {
         try {
-            await navigator.clipboard.writeText(formatCST(cst));
+            await navigator.clipboard.writeText(formatCST(tree));
             setCopyMessage('Copied!');
         } catch {
             setCopyMessage('Copy failed — select text manually.');
@@ -62,10 +66,15 @@ export default function ParseTreeViewer({ cst, valid }) {
 
     return (
         <div className="flex flex-col gap-3">
-            {!valid && (
+            {!valid && totals.errors > 0 && (
                 <p className="text-xs! text-red-400!">
-                    The program has syntax errors, so the tree contains
-                    ErrorNodes (in red) where the parser had to recover.
+                    The tree shows only the first syntax error (the red
+                    ErrorNode).
+                    {hiddenErrors > 0 &&
+                        ` ${hiddenErrors} more ${
+                            hiddenErrors === 1 ? 'error is' : 'errors are'
+                        } hidden until this one is fixed.`}{' '}
+                    Fix it and click Analyze to continue.
                 </p>
             )}
 
@@ -95,14 +104,14 @@ export default function ParseTreeViewer({ cst, valid }) {
             </div>
 
             <p className="text-xs! text-gray-500!">
-                {totals.rules} rules · {totals.tokens} tokens · {totals.errors}{' '}
-                {totals.errors === 1 ? 'error' : 'errors'}
+                {totals.rules} rules · {totals.tokens} tokens
+                {totals.errors > 0 && ` · error 1 of ${allErrors}`}
             </p>
 
             <div className="w-full! max-h-[420px] overflow-auto rounded-md! border border-white/10! bg-black/10! p-3!">
                 <ParseTreeNode
                     key={version}
-                    node={cst}
+                    node={tree}
                     isOpen={isOpen}
                     showLayout={showLayout}
                 />

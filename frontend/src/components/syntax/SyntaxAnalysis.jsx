@@ -22,8 +22,12 @@ export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed, on
     }
 
     const { valid, ast, errors } = syntaxResult;
-    // display 1 error at a time
+
+    // Show one error at a time: the first one. Once it is fixed and the code
+    // is analyzed again, the next remaining error (if any) takes its place.
     const displayedErrors = errors.slice(0, 1);
+    const totalErrors = errors.length;
+    const hiddenErrors = totalErrors - displayedErrors.length;
 
 	// RESULT/OUTPUT  
     return (
@@ -41,7 +45,9 @@ export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed, on
                     <p className="text-xs! text-gray-500! mt-1!">
                         {valid
                             ? 'Parsing completed successfully.'
-                            : `${errors.length} error(s) encountered during parsing.`
+                            : totalErrors === 1
+                                ? '1 error encountered during parsing.'
+                                : `${totalErrors} errors encountered during parsing. Showing the first one only.`
                         }
                     </p>
                 </div>
@@ -82,7 +88,11 @@ export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed, on
 
             {/* Output */}
             {view === 'parseTree' ? (
-                <ParseTreeViewer cst={cstResult?.cst} valid={valid} />
+                <ParseTreeViewer
+                    cst={cstResult?.cst}
+                    valid={valid}
+                    totalErrors={totalErrors}
+                />
             ) : valid ? (
                 <ASTViewer ast={ast} />
             ) : (
@@ -101,7 +111,7 @@ export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed, on
                         >
                             <div className="flex justify-between items-center gap-3! flex-wrap mr-2!">
                                 <span className="text-red-400! text-sm font-semibold">
-                                    Error {index + 1}
+                                    Error {index + 1} of {totalErrors}
                                 </span>
 
                                 <span className="text-xs text-gray-500!">
@@ -114,6 +124,13 @@ export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed, on
                             </p>
                         </button>
                     ))}
+
+                    {hiddenErrors > 0 && (
+                        <p className="text-xs! text-gray-500!">
+                            {hiddenErrors} more {hiddenErrors === 1 ? 'error is' : 'errors are'} hidden.
+                            Fix this one and click Analyze to see the next.
+                        </p>
+                    )}
                 </div>
             )}
         </div>
