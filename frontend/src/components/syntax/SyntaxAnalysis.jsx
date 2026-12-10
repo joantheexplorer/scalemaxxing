@@ -2,11 +2,7 @@ import { useState } from 'react';
 import ASTViewer from './ASTViewer';
 import ParseTreeViewer from './ParseTreeViewer';
 
-<<<<<<< HEAD
-export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed }) {
-=======
 export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed, onJumpToError }) {
->>>>>>> 2c7035179d7e9ec858be44d3680147de1648f8a6
     const [view, setView] = useState('ast');
 
 	// PAG EMPTY PALANG INPUT

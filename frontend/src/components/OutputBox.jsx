@@ -2,11 +2,7 @@ import { useState } from 'react';
 import SyntaxAnalysis from './syntax/SyntaxAnalysis';
 import SemanticAnalysis from './syntax/SemanticAnalysis';
 
-<<<<<<< HEAD
-export default function OutputBox({ syntaxResult, cstResult, isAnalyzed, semanticResult }) {
-=======
 export default function OutputBox({ syntaxResult, cstResult, isAnalyzed, semanticResult, onJumpToError }) {
->>>>>>> 2c7035179d7e9ec858be44d3680147de1648f8a6
     const [activeTab, setActiveTab] = useState('syntax');
 
     const tabClass = (tab) =>
