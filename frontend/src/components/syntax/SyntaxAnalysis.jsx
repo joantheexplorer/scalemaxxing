@@ -22,6 +22,8 @@ export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed, on
     }
 
     const { valid, ast, errors } = syntaxResult;
+    // display 1 error at a time
+    const displayedErrors = errors.slice(0, 1);
 
 	// RESULT/OUTPUT  
     return (
@@ -89,7 +91,7 @@ export default function SyntaxAnalysis({ syntaxResult, cstResult, isAnalyzed, on
                         Error Details
                     </p>
 
-                    {errors.map((error, index) => (
+                    {displayedErrors.map((error, index) => (
                         <button
                             type="button"
                             key={index}
