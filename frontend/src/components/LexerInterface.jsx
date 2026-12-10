@@ -2,6 +2,7 @@ import { useState, useCallback, useMemo, useRef } from 'react';
 import { analyze } from '@lexer/analyzer.js';
 import { Tokens } from '@lexer/tokens.js';
 import { parse } from '@parser/parser.js';
+import { parseCST } from '@cst/parser.js';
 import { analyzeSemantics } from '@semantic/analyzer.js';
 
 import '../styles/style.css';
@@ -84,6 +85,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
   const [copyMessage, setCopyMessage] = useState('');
   const [syntaxResult, setSyntaxResult] = useState(null);
   const [semanticResult, setSemanticResult] = useState(null);
+  const [cstResult, setCstResult] = useState(null);
 
   const textareaRef = useRef(null);
   const gutterRef = useRef(null);
@@ -91,11 +93,15 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
   const handleAnalyze = useCallback(() => {
     // Lexical Analysis
     const result = analyze(sourceCode);
+
     setLexemes(result);
 
     // Syntax Analysis
     const parsedResult = parse(result);
     setSyntaxResult(parsedResult);
+
+    // Parse Tree (CST)
+    setCstResult(parseCST(result));
 
     // Semantic Analysis
     if (parsedResult.valid && parsedResult.ast) {
@@ -106,7 +112,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     }
 
     setIsAnalyzed(true);
-  }, [sourceCode]);
+}, [sourceCode]);
 
   const handleClear = useCallback(() => {
     setSourceCode('');
@@ -114,6 +120,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     setSyntaxResult(null);
     setIsAnalyzed(false);
     setSemanticResult(null);
+    setCstResult(null);
 }, []);
 
   const handleInputChange = useCallback((e) => {
@@ -121,6 +128,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     setIsAnalyzed(false);
     setSyntaxResult(null);
     setSemanticResult(null);
+    setCstResult(null);
 }, []);
 
   const handleFileUpload = useCallback((e) => {
@@ -132,6 +140,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
       setSourceCode(text);
       setIsAnalyzed(false);
       setSyntaxResult(null);
+      setCstResult(null);
     };
     reader.readAsText(file);
     e.target.value = '';
@@ -313,6 +322,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
               <h3 style={labelStyle}>Syntax & Semantics</h3>
               <OutputBox
                 syntaxResult={syntaxResult}
+                cstResult={cstResult}
                 semanticResult={semanticResult}
                 isAnalyzed={isAnalyzed}
               />
