@@ -46,18 +46,27 @@ function assertParityAndLossless(source, label) {
   return { lexemes, astRes, cstRes };
 }
 
-test('Empty, whitespace-only, and comment-only inputs produce empty Program CST', () => {
+test('Empty, whitespace-only, and comment-only inputs produce Program CST with ENDMARKER only', () => {
   for (const src of ['', '   \n\t\n', '# just a comment\n#* block *#\n']) {
     const { cstRes } = assertParityAndLossless(src, 'empty/comment');
     assert.equal(cstRes.valid, true);
-    assert.deepEqual(cstRes.cst, {
-      kind: 'rule',
-      type: 'Program',
-      children: [],
-      start: null,
-      end: null,
-    });
+    assert.equal(cstRes.cst.kind, 'rule');
+    assert.equal(cstRes.cst.type, 'Program');
+    assert.equal(cstRes.cst.children.length, 1);
+    assert.equal(cstRes.cst.children[0].kind, 'token');
+    assert.equal(cstRes.cst.children[0].token, Tokens.ENDMARKER);
   }
+
+  // raw empty token array (walang ENDMARKER) ay valid empty Program pa rin
+  const rawEmpty = parseCST([]);
+  assert.equal(rawEmpty.valid, true);
+  assert.deepEqual(rawEmpty.cst, {
+    kind: 'rule',
+    type: 'Program',
+    children: [],
+    start: null,
+    end: null,
+  });
 });
 
 test('Contract parity & lossless token stream on all MOCK_*_RESULT payloads', () => {
@@ -153,7 +162,7 @@ test('Pragmatic CST omits empty pass-through precedence wrappers', () => {
   assert.equal(pureDecl.type, 'PureDeclaration');
   const declarator = pureDecl.children[1];
   assert.equal(declarator.type, 'PureDeclarator');
-  // [IDENTIFIER('k'), ASSIGNMENT_OPERATOR('='), Literal] — no Expression/Or/And/... wrapper!
+  // direktang [IDENTIFIER('k'), ASSIGNMENT_OPERATOR('='), Literal] na walang sobrang wrapper nodes
   assert.equal(declarator.children.length, 3);
   assert.equal(declarator.children[2].type, 'Literal');
   assert.equal(declarator.children[2].children[0].value, '3');
@@ -326,7 +335,7 @@ test('ErrorNode recovery preserves all tokens on lexical, syntax, f-string, rang
     assert.ok(errNodes.length >= 1, `Expected at least 1 ErrorNode for: ${src}`);
   }
 
-  // Stray top-level DEDENT edge case
+  // sobrang top-level DEDENT edge case
   const strayDedent = [
     { token: Tokens.DEDENT, value: 'DEDENT', line: 1, col: 1 },
   ];
@@ -349,6 +358,28 @@ test('formatCST renders readable tree output for valid CSTs and ErrorNodes', () 
   assert.ok(errTree.includes('WhenStatement'));
   assert.ok(errTree.includes("ErrorNode: Expected ':' after condition in 'when' statement."));
   assert.ok(errTree.includes('INDENT (2:1)'));
+  assert.ok(errTree.includes('ENDMARKER'));
+});
+
+// parity check sa invalid inputs at ENDMARKER bilang huling leaf ng Program
+test('AST and CST maintain exact error parity and trailing ENDMARKER on edge cases', () => {
+  const invalidCases = [
+    'print(',
+    'foo(',
+    'pure r = range(',
+    'pure r = range()',
+    'pure x =',
+    'dim l = 5 [m]\nl weight = -0.5',
+    'if a > 1:\n    x = 1\n  y = 2',
+  ];
+
+  for (const src of invalidCases) {
+    const { cstRes } = assertParityAndLossless(src, `invalid parity: ${src}`);
+    assert.equal(cstRes.valid, false);
+    const lastChild = cstRes.cst.children[cstRes.cst.children.length - 1];
+    assert.equal(lastChild.kind, 'token');
+    assert.equal(lastChild.token, Tokens.ENDMARKER);
+  }
 });
 
 console.log(`\nAll ${passed} CST tests passed.`);

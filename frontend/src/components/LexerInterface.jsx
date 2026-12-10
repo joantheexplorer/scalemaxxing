@@ -2,6 +2,7 @@ import { useState, useCallback, useMemo, useRef } from 'react';
 import { analyze } from '@lexer/analyzer.js';
 import { Tokens } from '@lexer/tokens.js';
 import { parse } from '@parser/parser.js';
+import { parseCST } from '@cst/parser.js';
 import { analyzeSemantics } from '@semantic/analyzer.js';
 
 import '../styles/style.css';
@@ -37,6 +38,8 @@ function getTokenColor(token) {
     case Tokens.INDENT:
     case Tokens.DEDENT:
       return '#38bdf8';
+    case Tokens.ENDMARKER:
+      return '#e879f9';
     case Tokens.ERROR:
       return '#ff8a7a';
     default:
@@ -65,6 +68,8 @@ function getTokenCategory(token) {
     case Tokens.INDENT:
     case Tokens.DEDENT:
       return 'indentation';
+    case Tokens.ENDMARKER:
+      return 'endmarker';
     case Tokens.ERROR:
       return 'error';
     default:
@@ -80,6 +85,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
   const [copyMessage, setCopyMessage] = useState('');
   const [syntaxResult, setSyntaxResult] = useState(null);
   const [semanticResult, setSemanticResult] = useState(null);
+  const [cstResult, setCstResult] = useState(null);
 
   const textareaRef = useRef(null);
   const gutterRef = useRef(null);
@@ -92,6 +98,9 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     // Syntax Analysis
     const parsedResult = parse(result);
     setSyntaxResult(parsedResult);
+
+    // Parse Tree (CST)
+    setCstResult(parseCST(result));
 
     // Semantic Analysis
     if (parsedResult.valid && parsedResult.ast) {
@@ -110,6 +119,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     setSyntaxResult(null);
     setIsAnalyzed(false);
     setSemanticResult(null);
+    setCstResult(null);
 }, []);
 
   const handleInputChange = useCallback((e) => {
@@ -117,6 +127,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     setIsAnalyzed(false);
     setSyntaxResult(null);
     setSemanticResult(null);
+    setCstResult(null);
 }, []);
 
   const handleFileUpload = useCallback((e) => {
@@ -128,6 +139,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
       setSourceCode(text);
       setIsAnalyzed(false);
       setSyntaxResult(null);
+      setCstResult(null);
     };
     reader.readAsText(file);
     e.target.value = '';
@@ -170,6 +182,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
     let operators = 0;
     let delimiters = 0;
     let newlines = 0;
+    let endmarkers = 0;
     let errors = 0;
 
     for (const lex of lexemes) {
@@ -180,6 +193,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
       else if (cat === 'operator') operators++;
       else if (cat === 'delimiter' || cat === 'indentation') delimiters++;
       else if (cat === 'newline') newlines++;
+      else if (cat === 'endmarker') endmarkers++;
       else if (cat === 'error') errors++;
     }
 
@@ -191,6 +205,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
       operators,
       delimiters,
       newlines,
+      endmarkers,
       errors,
     };
   }, [lexemes]);
@@ -306,6 +321,7 @@ export default function LexerInterface({ onAbout, setLightMode, setDarkMode }) {
               <h3 style={labelStyle}>Syntax & Semantics</h3>
               <OutputBox
                 syntaxResult={syntaxResult}
+                cstResult={cstResult}
                 semanticResult={semanticResult}
                 isAnalyzed={isAnalyzed}
               />
