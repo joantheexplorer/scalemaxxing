@@ -175,7 +175,7 @@ function CodeEditor({
           onChange={handleInputChange}
           onScroll={syncScroll}
           onKeyDown={handleKeyDown}
-          placeholder="Type or paste ScaleMAXXING code here, or upload a .txt test file..."
+          placeholder="Type or paste ScaleMAXXING code here, or upload a .scx test file..."
           spellCheck={false}
           wrap="off"
           style={{
@@ -198,7 +198,7 @@ function CodeEditor({
         </button>
 
         <label style={styles.button}>
-          Upload .txt
+          Upload .scx
           <input
             type="file"
             accept=".scx"
