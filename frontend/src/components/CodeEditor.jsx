@@ -8,8 +8,9 @@ function CodeEditor({
   handleScroll, handleKeyDown, handleAnalyze, handleFileUpload, handleClear,
   isAnalyzed, stats, errors = []
 }) {
+  const displayedErrors = errors.slice(0, 1);
   const errorLines = new Set(
-    errors.map(error => Number(error.line)).filter(Number.isFinite)
+    displayedErrors.map(error => Number(error.line)).filter(Number.isFinite)
   );
 
   const LINE_HEIGHT = 24;
@@ -64,7 +65,7 @@ function CodeEditor({
               willChange: 'transform',
             }}
           >
-            {errors.map((error, index) => {
+            {displayedErrors.map((error, index) => {
               const line = Number(error.line);
               const col = Math.max(1, Number(error.col) || 1);
 
@@ -200,7 +201,7 @@ function CodeEditor({
           Upload .txt
           <input
             type="file"
-            accept=".txt,.smx,.xx"
+            accept=".scx"
             onChange={handleFileUpload}
             style={{ display: 'none' }}
           />
