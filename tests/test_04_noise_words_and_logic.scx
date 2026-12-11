@@ -1,0 +1,22 @@
+# Test 04: Noise Words and Logic
+# Noise word reduction: dimension -> dim
+dimension altitude = 1200 [m]
+dimension pressure = 101.325 [Pa]
+
+# Noise word reduction: binding -> bind
+dim voltage = 0[V], current = 0[m]
+pure flag = False
+binding totalPower <=> voltage * current
+
+# Noise word reduction: whenever -> when, snapshot -> snap
+whenever (pressure > 100[Pa] and not flag or altitude <= 500[m]):
+    halt {
+        pure currentReading = snapshot(altitude);
+        emit(currentReading);
+    }
+
+# Logical operator chaining and structural delimiters
+pure sensorA = True, sensorB = True, systemReady = True
+
+if (sensorA and sensorB or not systemReady):
+    print("Logic branch evaluated")
