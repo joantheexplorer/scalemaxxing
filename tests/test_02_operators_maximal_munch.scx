@@ -1,0 +1,37 @@
+# Test 02: Operators and Maximal Munch
+# Augmented arithmetic assignments
+dim x: [m] = 0, y = 0[m]
+dim velocity = 1[m/s], duration: [s] = 1
+pure remainder = 1, power = 1, floorVal = 1
+
+x += 10[m]
+y -= 5[m]
+velocity *= 2
+duration /= 3
+remainder %= 4
+power **= 3
+floorVal //= 2
+
+# Postfix and prefix increment / decrement operators
+pure counter = 0
+pure pointer = 0
+
+counter++
+++counter
+pointer--
+--pointer
+
+# Relational and comparison operators
+dim speed = 10[s], temperature = 0[c], currentAltitude = 1[km], targetAltitude = 10[km]
+pure status = 0
+
+when (speed >= 100[s]):
+     print("Speed limit exceeded")
+
+when (temperature <= 0[c]): print("Freezing point")
+
+if (currentAltitude == targetAltitude):
+    print("Target reached")
+
+if (status != 0):  print("Error state")
+
